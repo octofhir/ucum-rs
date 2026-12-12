@@ -70,7 +70,7 @@ impl Number {
             return Some(Self::ZERO);
         }
         let mantissa = mantissa.normalize();
-        let digits = digit_count(mantissa.mantissa().unsigned_abs());
+        let digits = mantissa.mantissa().unsigned_abs().ilog10() + 1;
         // `digits - 1` is at most 28: a mantissa has at most 96 bits
         let mut normalized = Decimal::from_i128_with_scale(mantissa.mantissa(), digits - 1);
         let mut shift = digits as i64 - 1 - i64::from(mantissa.scale());
@@ -388,16 +388,6 @@ impl fmt::LowerExp for Number {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}e{}", self.mantissa, self.exponent)
     }
-}
-
-/// The number of decimal digits of a non-zero integer.
-fn digit_count(mut n: u128) -> u32 {
-    let mut digits = 0;
-    while n > 0 {
-        n /= 10;
-        digits += 1;
-    }
-    digits
 }
 
 /// A small stack buffer to format numbers without `std`.

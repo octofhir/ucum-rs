@@ -119,3 +119,19 @@ fn splits_into_integer_and_exponent() {
     );
     assert_eq!(Number::parse("1.5e-2147483648"), None);
 }
+
+#[test]
+fn normalization_preserves_every_mantissa_length() {
+    // The two sides of each power of ten need different decimal exponents.
+    for length in 1..=28u32 {
+        let power = 10_i128.pow(length);
+        for sign in [-1, 1] {
+            let below = sign * (power - 1);
+            assert_eq!(n(&below.to_string()).to_integer_and_exponent(), (below, 0));
+            assert_eq!(
+                n(&(sign * power).to_string()).to_integer_and_exponent(),
+                (sign, length as i32)
+            );
+        }
+    }
+}
