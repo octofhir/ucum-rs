@@ -38,6 +38,19 @@ fn rounds_to_28_significant_digits() {
 }
 
 #[test]
+fn long_decimals_round_once_and_validate_all_digits() {
+    let tail = "9".repeat(1_000_000);
+    let below = format!("1.{}4{tail}", "0".repeat(27));
+    let halfway = format!("-1.{}5{tail}", "0".repeat(27));
+    assert_eq!(n(&below), Number::ONE);
+    assert_eq!(n(&halfway), n("-1.000000000000000000000000001"));
+    assert!(Number::parse(&format!("{below}x")).is_none());
+    let zeros = "0".repeat(1_000_000);
+    assert_eq!(n(&format!("{zeros}.0")), Number::ZERO);
+    assert_eq!(n(&format!("0.{zeros}25")), n("2.5e-1000001"));
+}
+
+#[test]
 fn shows_scientific_notation() {
     assert_eq!(format!("{:e}", n("2.54")), "2.54e0");
     assert_eq!(format!("{:e}", n("1e-7")), "1e-7");

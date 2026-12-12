@@ -121,25 +121,27 @@ impl Number {
         // Significant digits and the power of ten of the last one
         let all = integer.bytes().chain(fraction.bytes());
         let leading_zeros = all.clone().take_while(|&b| b == b'0').count();
-        let significant: alloc::vec::Vec<u8> = all.skip(leading_zeros).collect();
-        if significant.is_empty() {
+        // Only the first 28 significant digits and the next rounding digit
+        // affect the result. Validation above still covers the entire input.
+        let mut significant = all.skip(leading_zeros);
+        let mut kept = 0;
+        let mut mantissa: i128 = 0;
+        for b in significant.by_ref().take(28) {
+            mantissa = mantissa * 10 + i128::from(b - b'0');
+            kept += 1;
+        }
+        if kept == 0 {
             return Some(Self::ZERO);
+        }
+        if significant.next().is_some_and(|b| b >= b'5') {
+            mantissa += 1;
         }
         // value = 0.d1d2d3... × 10^point
         let point = integer.len() as i64 - leading_zeros as i64;
-        // 28 significant digits, rounded half away from zero on the first dropped one
-        let kept = &significant[..significant.len().min(28)];
-        let mut mantissa: i128 = 0;
-        for &b in kept {
-            mantissa = mantissa * 10 + i128::from(b - b'0');
-        }
-        if significant.get(kept.len()).is_some_and(|&b| b >= b'5') {
-            mantissa += 1;
-        }
         if negative {
             mantissa = -mantissa;
         }
-        let decimal = Decimal::from_i128_with_scale(mantissa, (kept.len() - 1) as u32);
+        let decimal = Decimal::from_i128_with_scale(mantissa, kept - 1);
         let exponent = i64::from(exponent) + point - 1;
         Self::new(decimal, i32::try_from(exponent).ok()?)
     }

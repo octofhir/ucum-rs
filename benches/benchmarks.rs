@@ -1,7 +1,9 @@
 #![allow(clippy::result_large_err)] // UcumError is intentionally large, see src/lib.rs
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use octofhir_ucum::{UnitConverter, analyse, convert, evaluate, parse_expression, validate};
+use octofhir_ucum::{
+    Number, UnitConverter, analyse, convert, evaluate, parse_expression, validate,
+};
 use std::hint::black_box;
 
 /// Parsing across expression complexities
@@ -110,6 +112,19 @@ fn bench_conversion(c: &mut Criterion) {
     group.finish();
 }
 
+/// Quantity values and long decimal factors with more digits than retained.
+fn bench_decimal_parsing(c: &mut Criterion) {
+    let mut group = c.benchmark_group("decimal_parsing");
+    let long = format!("1.{}", "3".repeat(1_000_000));
+    for (name, input) in [
+        ("measurement", "123.456789012345678e-10"),
+        ("long_fraction", long.as_str()),
+    ] {
+        group.bench_function(name, |b| b.iter(|| Number::parse(black_box(input))));
+    }
+    group.finish();
+}
+
 /// Parser features: powers of ten and annotations
 fn bench_parser_features(c: &mut Criterion) {
     let mut group = c.benchmark_group("parser_features");
@@ -170,6 +185,7 @@ criterion_group!(
     bench_evaluation,
     bench_api_operations,
     bench_conversion,
+    bench_decimal_parsing,
     bench_parser_features,
     bench_edge_cases,
     bench_real_world_usage
