@@ -6,7 +6,7 @@
 //! digits than an `f64` holds (the comment of the conversion group says implementations do
 //! not need to keep the 30 digits of `[pi]`).
 
-use octofhir_ucum::{convert, display_name, divide_by, multiply, validate};
+use octofhir_ucum::{UnitConverter, convert, display_name, divide_by, multiply, validate};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use std::collections::HashMap;
@@ -112,6 +112,16 @@ fn conversion() {
     for case in group("conversion", 30) {
         let value: f64 = case["value"].parse().expect("value");
         let result = convert_to(value, &case["srcUnit"], &case["dstUnit"]);
+        let prepared = UnitConverter::new(&case["srcUnit"], &case["dstUnit"])
+            .expect("valid official unit pair")
+            .convert(value)
+            .map_err(|err| err.to_string());
+        assert_eq!(
+            result.as_ref().map(|value| value.to_bits()),
+            prepared.as_ref().map(|value| value.to_bits()),
+            "prepared conversion for {}",
+            case["id"]
+        );
         if !result
             .as_ref()
             .is_ok_and(|v| matches_outcome(*v, &case["outcome"]))

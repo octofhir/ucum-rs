@@ -333,10 +333,12 @@ fn magnitude(term: &EvalResult) -> Number {
     term.factor
 }
 
+type Affine = (Number, Number, Number);
+
 /// `(α, o, u)` such that a value `r` in the term is the proper quantity `(α r + o) × u`: a
 /// proper term (`α = 1`, `o = 0`, `u` its factor), or a special unit on an interval scale (a
 /// temperature).
-fn affine(term: &EvalResult) -> Option<(Number, Number, Number)> {
+fn affine(term: &EvalResult) -> Option<Affine> {
     match term.special {
         None => Some((Number::ONE, Number::ZERO, term.factor)),
         Some(special) => Some((special.scale, special.unit.special.offset()?, term.factor)),
@@ -347,8 +349,8 @@ fn affine(term: &EvalResult) -> Option<(Number, Number, Number)> {
 /// the factors do not add up: 32 [degF] is 0 Cel, not 2e-26.
 fn affine_value(
     value: Number,
-    (scale, offset, magnitude): (Number, Number, Number),
-    (to_scale, to_offset, to_magnitude): (Number, Number, Number),
+    (scale, offset, magnitude): Affine,
+    (to_scale, to_offset, to_magnitude): Affine,
 ) -> Option<Number> {
     let base = scale
         .checked_mul(value)?
@@ -426,73 +428,106 @@ fn fits(value: f64, is_zero_expected: bool) -> Option<f64> {
     (value.is_finite() && (value != 0.0 || is_zero_expected)).then_some(value)
 }
 
-/// Convert a measurement `value` from one commensurable term to another (UCUM §21.2,
-/// §22.4): exactly through decimal arithmetic when the mapping is linear, through the
-/// functions of the special units otherwise.
-pub(crate) fn convert_value(
-    value: f64,
-    from: &str,
-    from_eval: &EvalResult,
-    to: &str,
-    to_eval: &EvalResult,
-) -> Result<f64, UcumError> {
-    // The kind keeps the units whole, the message shows each one shortened
-    let operands =
-        |show: fn(&str) -> Cow<'_, str>| format!("{value:?} {} to {}", show(from), show(to));
-    // A measurement value is a real number (UCUM §18.5); a function would also map an
-    // infinite value to a finite one: 10^-∞ is 0
-    if !value.is_finite() {
-        return Err(UcumError::non_finite_value_showing(
-            "conversion",
-            &operands(whole),
-            &operands(excerpt),
-        ));
-    }
-    let overflow = || {
-        UcumError::precision_overflow_showing("conversion", &operands(whole), &operands(excerpt))
-    };
-    let exact = |result: Option<Number>| {
-        let result = result.ok_or_else(overflow)?;
-        fits(result.to_f64(), result.is_zero()).ok_or_else(overflow)
-    };
-    let out_of_domain = |unit: &str| {
-        let shown = format!("{value:?} {}", excerpt(from));
-        UcumError::out_of_domain_showing(unit, &format!("{value:?} {from}"), &shown)
-    };
-    if let (Some(a), Some(b)) = (affine(from_eval), affine(to_eval)) {
-        return exact(Number::from_f64(value).and_then(|v| affine_value(v, a, b)));
-    }
-    if let Some(linear) = linear_conversion(from_eval, to_eval) {
-        return exact(
-            Number::from_f64(value)
-                .and_then(|v| v.checked_mul(linear.factor))
-                .and_then(|v| v.checked_add(linear.offset)),
-        );
-    }
-    // In multiples of the magnitude of `from`, then of `to`. A function result of zero is
-    // a value only where the function has a zero
-    let x = match from_eval.special {
-        Some(special) => {
-            let kind = special.unit.special;
-            let r = exact(Number::from_f64(value).and_then(|v| v.checked_mul(special.scale)))?;
-            let x = kind.inverse(r).ok_or_else(|| out_of_domain(from))?;
-            fits(x, kind.forward(0.0) == Some(r)).ok_or_else(overflow)?
+/// The value-independent steps between two commensurable terms. Keep both
+/// affine transforms to preserve the order of decimal operations in
+/// `affine_value`, including cancellation at the zero point of a scale.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Conversion {
+    Affine(Affine, Affine),
+    Linear(Linear),
+    Special {
+        source: Option<SpecialTerm>,
+        target: Option<SpecialTerm>,
+        ratio: Option<Number>,
+    },
+}
+
+impl Conversion {
+    pub(crate) fn new(from: &EvalResult, to: &EvalResult) -> Self {
+        if let (Some(a), Some(b)) = (affine(from), affine(to)) {
+            return Self::Affine(a, b);
         }
-        None => value,
-    };
-    let ratio = magnitude(from_eval).checked_div(magnitude(to_eval));
-    let y = exact(
-        Number::from_f64(x)
-            .zip(ratio)
-            .and_then(|(x, ratio)| x.checked_mul(ratio)),
-    )?;
-    match to_eval.special {
-        Some(special) => {
-            let kind = special.unit.special;
-            let r = kind.forward(y).ok_or_else(|| out_of_domain(to))?;
-            let r = fits(r, kind.inverse(0.0) == Some(y)).ok_or_else(overflow)?;
-            exact(Number::from_f64(r).and_then(|r| r.checked_div(special.scale)))
+        if let Some(linear) = linear_conversion(from, to) {
+            return Self::Linear(linear);
         }
-        None => Ok(y),
+        Self::Special {
+            source: from.special,
+            target: to.special,
+            ratio: magnitude(from).checked_div(magnitude(to)),
+        }
+    }
+
+    /// Convert a measurement using decimal arithmetic for linear mappings
+    /// and the functions of the special units otherwise (UCUM §21.2, §22.4).
+    pub(crate) fn apply(&self, value: f64, from: &str, to: &str) -> Result<f64, UcumError> {
+        // The kind keeps the units whole, the message shows each one shortened
+        let operands =
+            |show: fn(&str) -> Cow<'_, str>| format!("{value:?} {} to {}", show(from), show(to));
+        // A measurement value is a real number (UCUM §18.5); a function would also map an
+        // infinite value to a finite one: 10^-∞ is 0
+        if !value.is_finite() {
+            return Err(UcumError::non_finite_value_showing(
+                "conversion",
+                &operands(whole),
+                &operands(excerpt),
+            ));
+        }
+        let overflow = || {
+            UcumError::precision_overflow_showing(
+                "conversion",
+                &operands(whole),
+                &operands(excerpt),
+            )
+        };
+        let exact = |result: Option<Number>| {
+            let result = result.ok_or_else(overflow)?;
+            fits(result.to_f64(), result.is_zero()).ok_or_else(overflow)
+        };
+        let out_of_domain = |unit: &str| {
+            let shown = format!("{value:?} {}", excerpt(from));
+            UcumError::out_of_domain_showing(unit, &format!("{value:?} {from}"), &shown)
+        };
+        let (source, target, ratio) = match *self {
+            Self::Affine(a, b) => {
+                return exact(Number::from_f64(value).and_then(|v| affine_value(v, a, b)));
+            }
+            Self::Linear(linear) => {
+                return exact(
+                    Number::from_f64(value)
+                        .and_then(|v| v.checked_mul(linear.factor))
+                        .and_then(|v| v.checked_add(linear.offset)),
+                );
+            }
+            Self::Special {
+                source,
+                target,
+                ratio,
+            } => (source, target, ratio),
+        };
+        // In multiples of the magnitude of `from`, then of `to`. A function result of zero is
+        // a value only where the function has a zero
+        let x = match source {
+            Some(special) => {
+                let kind = special.unit.special;
+                let r = exact(Number::from_f64(value).and_then(|v| v.checked_mul(special.scale)))?;
+                let x = kind.inverse(r).ok_or_else(|| out_of_domain(from))?;
+                fits(x, kind.forward(0.0) == Some(r)).ok_or_else(overflow)?
+            }
+            None => value,
+        };
+        let y = exact(
+            Number::from_f64(x)
+                .zip(ratio)
+                .and_then(|(x, ratio)| x.checked_mul(ratio)),
+        )?;
+        match target {
+            Some(special) => {
+                let kind = special.unit.special;
+                let r = kind.forward(y).ok_or_else(|| out_of_domain(to))?;
+                let r = fits(r, kind.inverse(0.0) == Some(y)).ok_or_else(overflow)?;
+                exact(Number::from_f64(r).and_then(|r| r.checked_div(special.scale)))
+            }
+            None => Ok(y),
+        }
     }
 }

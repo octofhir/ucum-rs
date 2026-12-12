@@ -15,6 +15,7 @@
 //!
 //! Use [analyse] for dimensions and decimal factors, [get_canonical_units]
 //! for base units, and [convert_with_context] for rounding and metadata.
+//! Use [UnitConverter] to convert repeated readings in the same units.
 //! The UCUM 2.2 tables are embedded at build time.
 //!
 //! Disable default features for `no_std` + `alloc`. Enable `platform-math`
@@ -1134,7 +1135,8 @@ pub struct AdvancedConversionResult {
     pub used_special_units: bool,
 }
 
-/// Convert a value from one unit to another.
+/// Convert a value from one unit to another. For a stream of measurements in
+/// the same units, prepare a [UnitConverter] once and reuse it.
 ///
 /// Special units convert to and from their corresponding proper units through their
 /// functions (UCUM §21.2): 0 `Cel` is 273.15 `K`, 20 `dB[SPL]` is 0.0002 `Pa`, 7 `[pH]` is
@@ -1158,9 +1160,56 @@ pub struct AdvancedConversionResult {
 /// special unit is an `OutOfDomain` (UCUM §21.2): 0 `mol/L` has no `[pH]`, -1 `W` has no
 /// `B[W]`. A result too large or too small for an `f64` is a `PrecisionOverflow`.
 pub fn convert(value: f64, from: &str, to: &str) -> Result<f64, UcumError> {
+    prepare_conversion(from, to)?.apply(value, from, to)
+}
+
+/// Convert many measurements between the same pair of UCUM expressions.
+///
+/// [Self::new] parses both expressions once, checks their dimensions and
+/// prepares the conversion. The converter owns its unit codes, so a stream
+/// can keep it after the input configuration has been dropped. It works with
+/// `no_std` + `alloc` and needs no shared cache.
+///
+/// ```
+/// use octofhir_ucum::UnitConverter;
+///
+/// let speed = UnitConverter::new("km/h", "m/s")?;
+/// for (reading, expected) in [(18.0, 5.0), (36.0, 10.0), (90.0, 25.0)] {
+///     assert_eq!(speed.convert(reading)?, expected);
+/// }
+/// # Ok::<(), octofhir_ucum::UcumError>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct UnitConverter {
+    from: Box<str>,
+    to: Box<str>,
+    mapping: evaluator::Conversion,
+}
+
+impl UnitConverter {
+    /// Prepare a case-sensitive conversion. Invalid expressions and
+    /// incompatible units return the same errors as [convert].
+    pub fn new(from: &str, to: &str) -> Result<Self, UcumError> {
+        let mapping = prepare_conversion(from, to)?;
+        Ok(Self {
+            from: from.into(),
+            to: to.into(),
+            mapping,
+        })
+    }
+
+    /// Convert a measurement using the same decimal arithmetic and special
+    /// functions as [convert]. Non-finite values, domain errors and overflow
+    /// are checked on every call.
+    pub fn convert(&self, value: f64) -> Result<f64, UcumError> {
+        self.mapping.apply(value, &self.from, &self.to)
+    }
+}
+
+fn prepare_conversion(from: &str, to: &str) -> Result<evaluator::Conversion, UcumError> {
     let (_, from_eval) = eval(from)?;
     let (_, to_eval) = eval(to)?;
-    convert_evaluated(value, from, &from_eval, to, &to_eval)
+    prepare_evaluated(from, &from_eval, to, &to_eval)
 }
 
 /// Convert a value from one unit to another, with rounding and case options.
@@ -1233,6 +1282,15 @@ pub(crate) fn convert_evaluated(
     to: &str,
     to_eval: &EvalResult,
 ) -> Result<f64, UcumError> {
+    prepare_evaluated(from, from_eval, to, to_eval)?.apply(value, from, to)
+}
+
+fn prepare_evaluated(
+    from: &str,
+    from_eval: &EvalResult,
+    to: &str,
+    to_eval: &EvalResult,
+) -> Result<evaluator::Conversion, UcumError> {
     if !from_eval.is_commensurable(to_eval) {
         // An arbitrary unit has no dimension (§24.3), and nor has a term with one (§25.1)
         return Err(
@@ -1247,7 +1305,7 @@ pub(crate) fn convert_evaluated(
             },
         );
     }
-    evaluator::convert_value(value, from, from_eval, to, to_eval)
+    Ok(evaluator::Conversion::new(from_eval, to_eval))
 }
 
 // ============================================================================

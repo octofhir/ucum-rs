@@ -1,7 +1,7 @@
 #![allow(clippy::result_large_err)] // UcumError is intentionally large, see src/lib.rs
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use octofhir_ucum::{analyse, convert, evaluate, parse_expression, validate};
+use octofhir_ucum::{UnitConverter, analyse, convert, evaluate, parse_expression, validate};
 use std::hint::black_box;
 
 /// Parsing across expression complexities
@@ -92,6 +92,7 @@ fn bench_conversion(c: &mut Criterion) {
     let mut group = c.benchmark_group("conversion");
     for (name, from, to) in [
         ("linear", "mg/dL", "g/L"),
+        ("speed", "km/h", "m/s"),
         ("customary", "[lb_av]", "kg"),
         ("temperature", "Cel", "[degF]"),
         ("levels", "dB", "Np"),
@@ -100,6 +101,10 @@ fn bench_conversion(c: &mut Criterion) {
     ] {
         group.bench_function(name, |b| {
             b.iter(|| convert(black_box(7.0), black_box(from), black_box(to)))
+        });
+        let converter = UnitConverter::new(from, to).unwrap();
+        group.bench_function(BenchmarkId::new("prepared", name), |b| {
+            b.iter(|| converter.convert(black_box(7.0)))
         });
     }
     group.finish();
