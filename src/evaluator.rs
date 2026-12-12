@@ -352,13 +352,25 @@ fn affine_value(
     (scale, offset, magnitude): Affine,
     (to_scale, to_offset, to_magnitude): Affine,
 ) -> Option<Number> {
-    let base = scale
-        .checked_mul(value)?
-        .checked_add(offset)?
-        .checked_mul(magnitude)?;
-    base.checked_div(to_magnitude)?
-        .checked_sub(to_offset)?
-        .checked_div(to_scale)
+    // Most terms have a unit scale and many use a base unit directly.
+    // Skip identities individually, keeping every other decimal step in
+    // order so offset cancellation and intermediate precision are unchanged.
+    let mut base = value;
+    if scale != Number::ONE {
+        base = scale.checked_mul(base)?;
+    }
+    base = base.checked_add(offset)?;
+    if magnitude != Number::ONE {
+        base = base.checked_mul(magnitude)?;
+    }
+    if to_magnitude != Number::ONE {
+        base = base.checked_div(to_magnitude)?;
+    }
+    base = base.checked_sub(to_offset)?;
+    if to_scale != Number::ONE {
+        base = base.checked_div(to_scale)?;
+    }
+    Some(base)
 }
 
 /// `log10(n)` for a positive number, exact for powers of ten.
