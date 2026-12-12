@@ -66,18 +66,7 @@ fn convert_to(value: f64, from: &str, to: &str) -> Result<f64, String> {
     convert(value, from, to).map_err(|err| err.to_string())
 }
 
-/// Cases that still fail, with the reason. Each one is a bug to fix, not a tolerance.
-const KNOWN_FAILURES: &[&str] = &[
-    // The factor of 1/[ly] is cut to the 28 decimal places of `rust_decimal`
-    "3-128",
-];
-
-fn report(group: &str, mut failures: Vec<String>) {
-    failures.retain(|f| {
-        !KNOWN_FAILURES
-            .iter()
-            .any(|id| f.starts_with(&format!("{id} ")))
-    });
+fn report(group: &str, failures: Vec<String>) {
     assert!(
         failures.is_empty(),
         "{} {group} case(s) failed:\n{}",

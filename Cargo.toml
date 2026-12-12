@@ -40,7 +40,9 @@ std = ["platform-math", "dep:regex", "dep:fuzzy-matcher"]
 platform-math = ["rust_decimal/std", "serde?/std"]
 serde = ["dep:serde"]
 cli = ["std", "dep:clap", "dep:anyhow", "dep:human-panic"]
-fhir = ["std", "serde", "dep:thiserror"]
+# Embedded Quantity support. The full fhir feature retains std and unit search.
+fhir-quantity = ["serde", "dep:thiserror"]
+fhir = ["std", "fhir-quantity"]
 
 [dependencies]
 # Core dependencies (all `no_std` + `alloc` compatible)
@@ -49,11 +51,11 @@ rust_decimal = { version = "1.36", default-features = false }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
 spin = { version = "0.12", default-features = false, features = ["lazy"] }
 libm = "0.2"
+thiserror = { version = "2", default-features = false, optional = true }
 
 # std-only dependencies
 regex = { version = "1.9", optional = true }
 fuzzy-matcher = { version = "0.3", optional = true }
-thiserror = { version = "2", optional = true }
 
 # CLI dependencies
 clap = { version = "4", features = ["derive"], optional = true }

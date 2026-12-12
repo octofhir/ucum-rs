@@ -120,7 +120,7 @@ fn rounding_modes_are_applied() {
     assert_eq!(round(RoundingMode::Truncate), -1.0);
 }
 
-#[cfg(feature = "fhir")]
+#[cfg(feature = "fhir-quantity")]
 mod fhir {
     use octofhir_ucum::UcumError;
     use octofhir_ucum::fhir::{FhirError, FhirQuantity, are_equivalent, convert_quantity};

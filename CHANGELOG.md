@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `fhir-quantity` exposes the FHIR Quantity APIs on `no_std` + `alloc` targets
+  without search or CLI dependencies. The existing `fhir` feature includes it.
+
+### Fixed
+
+- FHIR comparisons now account for comparators, reject non-finite values on
+  either side and apply the relative tolerance in both units. Small unequal
+  quantities no longer compare equal solely because of an absolute cutoff.
+- FHIR conversions reverse inequalities on decreasing scales such as pH.
+  Plain conversions skip building metadata only used by `convert_with_context`.
+- Removed the obsolete exception for official UCUM case 3-128. The suite now
+  checks all 573 active fixtures, including reciprocal light-year conversion.
+
 ## [0.9.3] - 2026-11-04
 
 ### Added

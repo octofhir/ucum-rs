@@ -485,7 +485,7 @@ mod domain {
     }
 }
 
-#[cfg(feature = "fhir")]
+#[cfg(feature = "fhir-quantity")]
 mod fhir {
     use super::assert_close;
     use octofhir_ucum::fhir::{FhirQuantity, are_equivalent, convert_quantity};

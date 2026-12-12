@@ -23,7 +23,7 @@ mod registry;
 mod suggestions;
 mod types;
 
-#[cfg(feature = "fhir")]
+#[cfg(feature = "fhir-quantity")]
 pub mod fhir;
 
 pub use crate::ast::UnitExpr;
@@ -1131,8 +1131,9 @@ pub struct AdvancedConversionResult {
 /// special unit is an `OutOfDomain` (UCUM §21.2): 0 `mol/L` has no `[pH]`, -1 `W` has no
 /// `B[W]`. A result too large or too small for an `f64` is a `PrecisionOverflow`.
 pub fn convert(value: f64, from: &str, to: &str) -> Result<f64, UcumError> {
-    convert_with_context(value, from, to, &AdvancedConversionContext::default())
-        .map(|result| result.value)
+    let (_, from_eval) = eval(from)?;
+    let (_, to_eval) = eval(to)?;
+    convert_evaluated(value, from, &from_eval, to, &to_eval)
 }
 
 /// Convert a value from one unit to another, with rounding and case options.
@@ -1159,7 +1160,8 @@ pub fn convert_with_context(
 ) -> Result<AdvancedConversionResult, UcumError> {
     let from_eval = evaluate_in(&parse_expression(from)?, from, context.case)?;
     let to_eval = evaluate_in(&parse_expression(to)?, to, context.case)?;
-    let (converted, linear) = convert_evaluated(value, from, &from_eval, to, &to_eval)?;
+    let converted = convert_evaluated(value, from, &from_eval, to, &to_eval)?;
+    let linear = evaluator::linear_conversion(&from_eval, &to_eval);
 
     let round = |x: f64| match context.rounding {
         RoundingMode::Nearest => math::round(x),
@@ -1196,14 +1198,14 @@ pub fn convert_with_context(
 }
 
 /// Convert a value between two evaluated expressions, after checking that they are
-/// commensurable. Returns the value and the linear mapping, if the conversion is linear.
+/// commensurable. Only callers requesting conversion metadata need the linear mapping.
 pub(crate) fn convert_evaluated(
     value: f64,
     from: &str,
     from_eval: &EvalResult,
     to: &str,
     to_eval: &EvalResult,
-) -> Result<(f64, Option<evaluator::Linear>), UcumError> {
+) -> Result<f64, UcumError> {
     if !from_eval.is_commensurable(to_eval) {
         // An arbitrary unit has no dimension (§24.3), and nor has a term with one (§25.1)
         return Err(
@@ -1218,8 +1220,7 @@ pub(crate) fn convert_evaluated(
             },
         );
     }
-    let converted = evaluator::convert_value(value, from, from_eval, to, to_eval)?;
-    Ok((converted, evaluator::linear_conversion(from_eval, to_eval)))
+    evaluator::convert_value(value, from, from_eval, to, to_eval)
 }
 
 // ============================================================================

@@ -189,14 +189,22 @@ syntax error or of an unknown unit in `expression`.
 
 ## FHIR
 
-With the `fhir` feature, `octofhir_ucum::fhir` converts FHIR `Quantity` values with UCUM
-codes (`convert_quantity`) and compares them (`are_equivalent`), with the same semantics as
-`convert`.
+Use `fhir` for the full library, or disable default features and enable
+`fhir-quantity` for embedded use. Both expose `octofhir_ucum::fhir` and support
+serialization. Use `FhirQuantity.code` with system `http://unitsofmeasure.org`.
+The `unit` field may contain a human-readable label.
+
+`convert_quantity` preserves the meaning of a bound, so converting `< 7 [pH]`
+to `mol/L` yields `> 1e-7 mol/L`. The `ad` comparator stays unchanged.
+`are_equivalent` checks that the comparators match after conversion and that
+relative error is below 1e-6 on both scales. Zero only matches zero on its
+scale. A non-finite value or an unsupported conversion returns an error.
 
 ## no_std
 
-Without the default `std` feature the crate is `no_std` + `alloc`. Everything but
-`search_units_regex` and `search_units_fuzzy` is available.
+With default features disabled, the crate can use `no_std` + `alloc` with
+`serde` and `fhir-quantity`. The `platform-math` feature uses the host standard
+library. `search_units_regex` and `search_units_fuzzy` require `std`.
 
 ## Troubleshooting
 

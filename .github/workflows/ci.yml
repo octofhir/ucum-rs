@@ -45,6 +45,16 @@ jobs:
       - name: Test platform math without search
         run: cargo test --locked -p octofhir-ucum --no-default-features --features platform-math,serde
 
+      - name: Check embedded FHIR Quantity without search or CLI
+        shell: bash
+        run: |
+          cargo test --locked -p octofhir-ucum --no-default-features --features fhir-quantity --test fhir_quantity
+          cargo tree --locked -p octofhir-ucum --no-default-features --features fhir-quantity --edges normal,build --prefix none > quantity-deps.txt
+          if grep -E '^(regex|fuzzy-matcher|clap|human-panic) v' quantity-deps.txt; then
+            echo "Search or CLI dependencies leaked into embedded FHIR Quantity"
+            exit 1
+          fi
+
       - name: Compare platform and default math bit for bit
         shell: bash
         run: |
@@ -92,6 +102,9 @@ jobs:
 
       - name: Build (no_std with serde, bare-metal target)
         run: cargo build --no-default-features --features serde --target thumbv7em-none-eabihf --verbose
+
+      - name: Build embedded FHIR Quantity on bare metal
+        run: cargo build --locked --no-default-features --features fhir-quantity --target thumbv7em-none-eabihf
 
   wasm-test:
     runs-on: ubuntu-latest

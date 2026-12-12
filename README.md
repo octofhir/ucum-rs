@@ -40,7 +40,7 @@ What this means in practice:
 - **Strict syntax (§1-15)**: 7-bit ASCII only, no white space, no `^` operator, no `µ`,
   positive integers only, one non-empty annotation per component.
 - **Case insensitive codes (§3.4)** are supported with `Case::Insensitive` (`PAL`, `MG`).
-- **100% of the official UCUM functional tests pass** (validation, display names,
+- **All 573 bundled UCUM functional tests pass** (validation, display names,
   conversion, multiplication, division), checked to the precision each outcome is written in.
 
 Where the sources disagree, this is what the library does:
@@ -214,6 +214,35 @@ assert!(are_equivalent(&gram, &converted)?);
 ```sh
 cargo add octofhir-ucum --features fhir
 ```
+
+### Embedding FHIR Quantity
+
+On `main`, enable `fhir-quantity` alone for the same API in a `no_std` + `alloc`
+build. This omits regex, fuzzy search and CLI dependencies. Add `platform-math`
+when you want the host's floating-point functions. Published 0.9.3 users can
+continue to use `fhir` until the next release.
+
+```toml
+octofhir-ucum = { git = "https://github.com/octofhir/ucum-rs", default-features = false, features = ["fhir-quantity"] }
+```
+
+Use the machine-readable UCUM code even if a questionnaire displays a localized
+unit label. Convert an exact answer into the unit used by an inclusive limit.
+
+```rust
+use octofhir_ucum::fhir::{FhirQuantity, convert_quantity};
+
+let mut distance = FhirQuantity::with_ucum_code(10_000.0, "m");
+distance.unit = Some("metres".into());
+let answer_km = convert_quantity(&distance, "km")?;
+assert_eq!(answer_km.value, 10.0);
+assert!(answer_km.value > 5.0); // Above a 5 km maximum
+# Ok::<(), octofhir_ucum::fhir::FhirError>(())
+```
+
+A comparator changes the meaning of the value. `are_equivalent` distinguishes
+`< 5 mg` from `5 mg`, and `convert_quantity` reverses an inequality when the
+conversion decreases as the input increases, for example from `[pH]` to `mol/L`.
 
 ## Interactive Playground
 

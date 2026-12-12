@@ -69,7 +69,7 @@ fn messages_of_long_inputs_are_bounded() {
     }
 }
 
-#[cfg(feature = "fhir")]
+#[cfg(feature = "fhir-quantity")]
 #[test]
 fn fhir_messages_of_long_inputs_are_bounded() {
     use octofhir_ucum::fhir::{FhirQuantity, convert_quantity};

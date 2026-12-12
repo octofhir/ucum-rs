@@ -2,12 +2,10 @@
 //!
 //! This module provides integration between the UCUM core library and FHIR,
 //! allowing for conversion between UCUM units and FHIR Quantity data types.
-//! It's only available when the "fhir" feature is enabled.
+//! Enable `fhir-quantity` for `no_std` + `alloc` or `fhir` for the full library.
 
 use crate::prelude::*;
-use crate::{
-    Case, Quantity as UcumQuantity, UcumError, convert_evaluated, evaluate_in, parse_expression,
-};
+use crate::{EvalResult, Quantity as UcumQuantity, UcumError, convert_evaluated, eval};
 use thiserror::Error;
 
 use serde::{Deserialize, Serialize};
@@ -55,7 +53,8 @@ pub struct FhirQuantity {
     /// For UCUM, this is the UCUM code.
     pub code: Option<String>,
 
-    /// The comparator (<, <=, >=, >) for the value.
+    /// The [FHIR comparator](https://hl7.org/fhir/R5/codesystem-quantity-comparator.html)
+    /// qualifying the value, e.g. `<`, `<=`, `>=`, `>`, or `ad`.
     pub comparator: Option<String>,
 }
 
@@ -130,25 +129,31 @@ impl FhirQuantity {
     /// - The system is not `http://unitsofmeasure.org`
     /// - The code is missing
     /// - The code is not a valid UCUM code (case sensitive)
+    /// - The measurement is infinite or NaN (UCUM §18.5)
     pub fn to_ucum_quantity(&self) -> Result<UcumQuantity, FhirError> {
-        // Check if this is a UCUM quantity
+        let (unit, _) = eval(self.measurement_code()?)?;
+        Ok(UcumQuantity {
+            value: self.value,
+            unit,
+        })
+    }
+
+    fn measurement_code(&self) -> Result<&str, FhirError> {
         if !self.is_ucum() {
             return Err(FhirError::InvalidSystem(
                 self.system.clone().unwrap_or_else(|| "None".to_string()),
             ));
         }
-
-        // Get the UCUM code
-        let code = self.code.as_ref().ok_or(FhirError::MissingField("code"))?;
-
-        let expr = parse_expression(code)?;
-        evaluate_in(&expr, code, Case::Sensitive)?;
-
-        // Create a UCUM Quantity
-        Ok(UcumQuantity {
-            value: self.value,
-            unit: expr,
-        })
+        let code = self
+            .code
+            .as_deref()
+            .ok_or(FhirError::MissingField("code"))?;
+        if !self.value.is_finite() {
+            return Err(
+                UcumError::non_finite_value("FHIR Quantity", &self.value.to_string()).into(),
+            );
+        }
+        Ok(code)
     }
 }
 
@@ -178,9 +183,35 @@ impl ToFhirQuantity for UcumQuantity {
     }
 }
 
-/// Convert a FHIR Quantity with a UCUM code to another UCUM unit, as `crate::convert`
-/// does: special units through their functions, arbitrary units only to the same arbitrary
-/// atoms. The comparator is kept.
+/// A decreasing scale reverses a bound (UCUM §21.2 and §22.4). All proper
+/// unit magnitudes and prefix scales are positive. Among the UCUM functions,
+/// only logarithms with a negative coefficient, such as pH, decrease.
+fn decreasing(unit: &EvalResult) -> bool {
+    unit.special
+        .and_then(|s| s.unit.special.logarithm())
+        .is_some_and(|((numerator, _), _)| numerator < 0)
+}
+
+fn converted_comparator<'a>(
+    comparator: Option<&'a str>,
+    from: &EvalResult,
+    to: &EvalResult,
+) -> Option<&'a str> {
+    if decreasing(from) == decreasing(to) {
+        return comparator;
+    }
+    match comparator {
+        Some("<") => Some(">"),
+        Some(">") => Some("<"),
+        Some("<=") => Some(">="),
+        Some(">=") => Some("<="),
+        other => other,
+    }
+}
+
+/// Convert a FHIR Quantity with a UCUM code to another UCUM unit, as [`crate::convert`]
+/// does. A decreasing conversion reverses inequalities, preserving strictness.
+/// Other comparators, including `ad`, are carried through unchanged.
 ///
 /// ```
 /// use octofhir_ucum::fhir::{FhirQuantity, convert_quantity};
@@ -193,55 +224,58 @@ pub fn convert_quantity(
     quantity: &FhirQuantity,
     target_unit: &str,
 ) -> Result<FhirQuantity, FhirError> {
-    let source = quantity.to_ucum_quantity()?;
-    let target_expr = parse_expression(target_unit)?;
-    // Present: to_ucum_quantity checked it
-    let source_code = quantity.code.as_deref().unwrap_or_default();
-    let (value, _) = convert_evaluated(
-        source.value,
-        &source.unit.to_string(),
-        &evaluate_in(&source.unit, source_code, Case::Sensitive)?,
-        target_unit,
-        &evaluate_in(&target_expr, target_unit, Case::Sensitive)?,
-    )?;
+    let source_code = quantity.measurement_code()?;
+    let (_, source) = eval(source_code)?;
+    let (_, target) = eval(target_unit)?;
+    let value = convert_evaluated(quantity.value, source_code, &source, target_unit, &target)?;
+    let comparator = converted_comparator(quantity.comparator.as_deref(), &source, &target);
     Ok(FhirQuantity {
-        value,
-        unit: Some(target_unit.to_string()),
-        system: Some("http://unitsofmeasure.org".to_string()),
-        code: Some(target_unit.to_string()),
-        comparator: quantity.comparator.clone(),
+        comparator: comparator.map(str::to_string),
+        ..FhirQuantity::with_ucum_code(value, target_unit)
     })
 }
 
-/// Whether two FHIR Quantities are the same measurement: `b` converted to the unit of `a`
-/// equals `a` to a relative tolerance of 1e-6.
+fn within_tolerance(a: f64, b: f64) -> bool {
+    a == b || (a - b).abs() / a.abs().max(b.abs()) < 1e-6
+}
+
+/// Whether two FHIR Quantities represent the same value or the same bound.
+/// The comparator must match after conversion. The relative error must be
+/// below 1e-6 in both units. Zero only matches zero on its scale.
+///
+/// ```
+/// use octofhir_ucum::fhir::{FhirQuantity, are_equivalent};
+///
+/// let mut limit = FhirQuantity::with_ucum_code(0.5, "g");
+/// limit.comparator = Some("<".into());
+/// let mut result = FhirQuantity::with_ucum_code(500.0, "mg");
+/// assert!(!are_equivalent(&limit, &result)?);
+/// result.comparator = Some("<".into());
+/// assert!(are_equivalent(&limit, &result)?);
+/// # Ok::<(), octofhir_ucum::fhir::FhirError>(())
+/// ```
 ///
 /// # Errors
 ///
-/// Units that are not commensurable, or codes that are not UCUM.
+/// Returns an error for invalid or incommensurable units, non-finite values,
+/// or a conversion outside the numeric range or domain of either unit.
 pub fn are_equivalent(a: &FhirQuantity, b: &FhirQuantity) -> Result<bool, FhirError> {
-    let a_ucum = a.to_ucum_quantity()?;
-    let b_ucum = b.to_ucum_quantity()?;
-    // Present: to_ucum_quantity checked them
-    let (a_code, b_code) = (
-        a.code.as_deref().unwrap_or_default(),
-        b.code.as_deref().unwrap_or_default(),
-    );
-    let (b_value, _) = convert_evaluated(
-        b_ucum.value,
-        &b_ucum.unit.to_string(),
-        &evaluate_in(&b_ucum.unit, b_code, Case::Sensitive)?,
-        &a_ucum.unit.to_string(),
-        &evaluate_in(&a_ucum.unit, a_code, Case::Sensitive)?,
-    )?;
-    const EPSILON: f64 = 1e-6;
-    let diff = (a_ucum.value - b_value).abs();
-    let max = a_ucum.value.abs().max(b_value.abs());
-    if max < EPSILON {
-        Ok(diff < EPSILON)
-    } else {
-        Ok(diff / max < EPSILON)
+    let a_code = a.measurement_code()?;
+    let b_code = b.measurement_code()?;
+    let (_, a_unit) = eval(a_code)?;
+    if a_code == b_code {
+        return Ok(a.comparator == b.comparator && within_tolerance(a.value, b.value));
     }
+    let (_, b_unit) = eval(b_code)?;
+    let b_in_a = convert_evaluated(b.value, b_code, &b_unit, a_code, &a_unit)?;
+    // A relative error depends on the origin of the scale (e.g. Cel vs K).
+    // Check both directions so the caller's choice of operand order is immaterial.
+    let a_in_b = convert_evaluated(a.value, a_code, &a_unit, b_code, &b_unit)?;
+    Ok(
+        a.comparator.as_deref() == converted_comparator(b.comparator.as_deref(), &b_unit, &a_unit)
+            && within_tolerance(a.value, b_in_a)
+            && within_tolerance(b.value, a_in_b),
+    )
 }
 
 #[cfg(test)]
@@ -284,7 +318,7 @@ mod tests {
 
     #[test]
     fn test_to_fhir_quantity() {
-        let expr = parse_expression("mg").unwrap();
+        let expr = crate::parse_expression("mg").unwrap();
         let ucum_quantity = UcumQuantity {
             value: 10.0,
             unit: expr,

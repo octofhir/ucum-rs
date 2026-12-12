@@ -133,7 +133,7 @@ fn every_entry_point_suggests_corrections_for_an_unknown_unit() {
     ] {
         assert_eq!(suggestions(err), expected);
     }
-    #[cfg(feature = "fhir")]
+    #[cfg(feature = "fhir-quantity")]
     {
         use octofhir_ucum::fhir::{FhirError, FhirQuantity, convert_quantity};
         match convert_quantity(&FhirQuantity::with_ucum_code(1.0, "metr"), "m").unwrap_err() {
