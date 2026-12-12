@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "octofhir-ucum"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "clap",
@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "octofhir-ucum-wasm"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "console_error_panic_hook",
  "octofhir-ucum",

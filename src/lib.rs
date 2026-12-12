@@ -1,7 +1,25 @@
-//! The Unified Code for Units of Measure (UCUM): parsing, validation, comparison and
-//! conversion of unit expressions, following the UCUM specification (version 2.2).
+//! Parse, validate and convert [UCUM](https://ucum.org/) unit expressions in Rust.
 //!
-//! The crate is `no_std` + `alloc` compatible (disable all features).
+//! A sensor can report speed in different units. Check its dimension before
+//! converting to the unit your application stores.
+//!
+//! ```
+//! use octofhir_ucum::{convert, is_comparable, validate};
+//!
+//! validate("km/h")?;
+//! assert!(is_comparable("km/h", "m/s")?);
+//! assert_eq!(convert(90.0, "km/h", "m/s")?, 25.0);
+//! assert!(convert(90.0, "kg", "m/s").is_err());
+//! # Ok::<(), octofhir_ucum::UcumError>(())
+//! ```
+//!
+//! Use [analyse] for dimensions and decimal factors, [get_canonical_units]
+//! for base units, and [convert_with_context] for rounding and metadata.
+//! The UCUM 2.2 tables are embedded at build time.
+//!
+//! Disable default features for `no_std` + `alloc`. Enable `platform-math`
+//! for native floating-point operations without regex or fuzzy search.
+//! The CLI (`cli`) and FHIR Quantity adapter (`fhir-quantity`) are optional.
 
 #![no_std]
 #![allow(clippy::result_large_err)] // UcumError is necessarily large due to comprehensive error context
@@ -10,6 +28,15 @@ extern crate alloc;
 #[cfg(any(feature = "platform-math", test))]
 #[cfg_attr(test, macro_use)]
 extern crate std;
+
+// Exercise the copyable examples through Cargo with their optional adapter.
+#[cfg(all(doctest, feature = "fhir-quantity"))]
+#[doc = include_str!("../README.md")]
+mod readme {}
+
+#[cfg(all(doctest, feature = "fhir-quantity"))]
+#[doc = include_str!("../TUTORIAL.md")]
+mod tutorial {}
 
 mod ast;
 mod display;

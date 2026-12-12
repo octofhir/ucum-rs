@@ -1,11 +1,11 @@
-# UCUM-RS Tutorial: Getting Started
+# Convert and check sensor readings in Rust
 
 This tutorial walks through validating, converting and analysing units of measure with
 UCUM-RS. See the [User Guide](USER_GUIDE.md) for the concepts behind each step.
 
 ## Prerequisites
 
-- Rust 1.85 or later (edition 2024)
+- A current stable Rust toolchain (edition 2024)
 
 ## Part 1: Setup
 
@@ -21,7 +21,7 @@ cargo add octofhir-ucum
 use octofhir_ucum::validate;
 
 fn main() {
-    for code in ["mg/dL", "kg.m/s2", "mm[Hg]", "Cel", "ug", "µg", "mg/invalid"] {
+    for code in ["km/h", "kg.m/s2", "kPa", "Cel", "um", "µm", "m/invalid"] {
         match validate(code) {
             Ok(()) => println!("{code}: valid"),
             Err(e) => println!("{code}: {}", e.message),
@@ -30,7 +30,7 @@ fn main() {
 }
 ```
 
-`µg` is invalid: UCUM expressions are ASCII only, and the micro prefix is written `u`.
+`µm` is invalid: UCUM expressions are ASCII only, and the micro prefix is written `u`.
 
 ## Part 3: Conversion
 
@@ -39,8 +39,8 @@ use octofhir_ucum::convert;
 
 fn main() -> Result<(), octofhir_ucum::UcumError> {
     println!("{}", convert(1.0, "[lb_av]", "kg")?); // 0.45359237
-    println!("{}", convert(100.0, "kPa", "mm[Hg]")?); // 750.06...
-    println!("{}", convert(1.0, "[IU]/mL", "[IU]/L")?); // 1000
+    assert_eq!(convert(90.0, "km/h", "m/s")?, 25.0);
+    assert_eq!(convert(1.0, "kPa", "Pa")?, 1000.0);
 
     // Units that are not commensurable do not convert
     assert!(convert(1.0, "kg", "m").is_err());
@@ -50,14 +50,13 @@ fn main() -> Result<(), octofhir_ucum::UcumError> {
 
 ## Part 4: Special units
 
-Temperatures, levels and the pH are measured on their own scales; `convert` applies their
-functions.
+The `convert` function applies the scale defined for each temperature, sound level or pH reading.
 
 ```rust
 use octofhir_ucum::convert;
 
 fn main() -> Result<(), octofhir_ucum::UcumError> {
-    println!("{}", convert(37.0, "Cel", "[degF]")?); // 98.6
+    println!("{}", convert(20.0, "Cel", "[degF]")?); // 68
     println!("{}", convert(0.0, "Cel", "K")?); // 273.15
     println!("{}", convert(20.0, "dB[SPL]", "Pa")?); // 0.0002
     println!("{}", convert(7.4, "[pH]", "nmol/L")?); // 39.8...
@@ -75,8 +74,8 @@ fn main() -> Result<(), octofhir_ucum::UcumError> {
 use octofhir_ucum::{analyse, get_canonical_units, is_comparable, parse_expression, evaluate};
 
 fn main() -> Result<(), octofhir_ucum::UcumError> {
-    let analysis = analyse("mg/dL")?;
-    println!("{} × {}", analysis.factor, analysis.dimension); // 10 × L-3.M
+    let analysis = analyse("m/s")?;
+    println!("{} × {}", analysis.factor, analysis.dimension); // 1 × L.T-1
 
     let canonical = get_canonical_units("N")?;
     println!("{} {}", canonical.factor, canonical.unit); // 1000 g.m.s-2
@@ -97,7 +96,7 @@ fn main() -> Result<(), octofhir_ucum::UcumError> {
 ```sh
 cargo install octofhir-ucum --features cli
 
-octofhir-ucum validate "mg/dL"
+octofhir-ucum validate "m/s2"
 octofhir-ucum convert 37 Cel "[degF]"
 octofhir-ucum analyze "[pH]"
 octofhir-ucum canonical "mm[Hg]"

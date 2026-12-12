@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-12
+
 ### Added
 
+- The README and tutorial now include tested Rust examples for sensor readings,
+  unit validation and dimensional analysis. The docs.rs build includes the
+  optional APIs.
 - `fhir-quantity` exposes the FHIR Quantity APIs on `no_std` + `alloc` targets
   without search or CLI dependencies. The existing `fhir` feature includes it.
 
@@ -18,7 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   either side and apply the relative tolerance in both units. Small unequal
   quantities no longer compare equal solely because of an absolute cutoff.
 - FHIR conversions reverse inequalities on decreasing scales such as pH.
-  Plain conversions skip building metadata only used by `convert_with_context`.
+  Comparing zero mol/L with a pH value now returns `OutOfDomain` in both
+  argument orders. One order previously returned `Ok(false)`.
+- Plain `convert` calls skip building metadata only used by `convert_with_context`.
 - Removed the obsolete exception for official UCUM case 3-128. The suite now
   checks all 573 active fixtures, including reciprocal light-year conversion.
 

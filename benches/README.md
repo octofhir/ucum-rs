@@ -1,39 +1,33 @@
-# UCUM-RS Benchmarks
+# UCUM benchmarks
 
-This directory contains performance benchmarks for the UCUM-RS library.
+[The Criterion suite](benchmarks.rs) measures the Rust API from parsing a
+unit code to converting a value. Run these commands from the repository root.
 
-## Running Benchmarks
-
-```bash
-# Run all benchmarks
-cargo bench
-
-# Run specific benchmark group
-cargo bench parsing
-cargo bench evaluation
-cargo bench conversion
-
-# Run with specific baseline comparison
-cargo bench -- --baseline master
+```sh
+cargo bench --locked --bench benchmarks
+cargo bench --locked --bench benchmarks -- 'conversion/temperature'
 ```
 
-## Benchmark Structure
+Use one of these filters after `--` to measure a particular workload.
 
-- `parsing_by_complexity`, `parsing_categories`, `parser_features`: parsing of simple,
-  prefixed, compound and annotated expressions, powers of ten
-- `evaluation`: evaluation of parsed expressions, arbitrary and special units included
-- `api`: `validate()` (valid and invalid expressions) and `analyse()`
-- `conversion`: linear, customary, temperature, level-to-level, logarithmic and arbitrary
-  unit conversions
-- `edge_cases`, `real_world_usage`: empty and long expressions, end-to-end patterns
+| Filter | What runs |
+| --- | --- |
+| `parsing_categories/engineering` | Parse electrical and mechanical units including `Ohm`, `Hz` and `kPa` |
+| `evaluation/compound` | Evaluate an already parsed `kg.m/s2` expression |
+| `conversion/temperature` | Convert Celsius to Fahrenheit (`Cel` to `[degF]`) |
+| `conversion/levels` | Convert decibels to nepers (`dB` to `Np`) |
+| `real_world_usage/engineering_calc` | Analyse `kPa.m2`, pressure times area |
 
-## Viewing Results
+## Compare a change
 
-Benchmark results are saved in HTML format in `target/criterion/`.
-Open `target/criterion/report/index.html` in a browser to view detailed performance graphs and statistics.
+Save a baseline before editing, then run the same filter again on the same
+machine with the same Rust toolchain, features and target directory.
 
-## Reference Results
+```sh
+cargo bench --locked --bench benchmarks -- conversion --save-baseline before
+# Apply the change, then compare.
+cargo bench --locked --bench benchmarks -- conversion --baseline before
+```
 
-On an Apple M1 (Rust 1.99): parsing a simple unit ~62 ns, `mg/dL` ~170 ns, `validate()`
-~0.7 µs (~38 µs for an invalid expression, which computes suggestions), `analyse()`
-~0.8 µs, a linear conversion ~1.3 µs, a temperature conversion ~2.6 µs.
+Open `target/criterion/report/index.html` for the HTML report. If you set
+`CARGO_TARGET_DIR`, look under its `criterion/` directory instead.

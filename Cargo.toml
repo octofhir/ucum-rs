@@ -1,24 +1,29 @@
 [package]
 name = "octofhir-ucum"
-version = "0.9.3"
+version = "0.9.4"
 edition = "2024"
 authors = ["OctoFHIR Team <funyloony@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/octofhir/ucum-rs"
-keywords = ["fhir", "ucum", "units", "measurement", "healthcare"]
-categories = ["science", "data-structures", "parsing"]
-description = "UCUM (Unified Code for Units of Measure) library for FHIRPath quantity operations with CLI, WASM, and FHIR integration"
+keywords = ["ucum", "units", "measurement", "conversion", "no-std"]
+categories = ["science", "parsing", "no-std", "embedded"]
+description = "Parse, validate and convert UCUM units of measure in Rust. Supports dimensional analysis, no_std + alloc and an optional CLI."
 documentation = "https://docs.rs/octofhir-ucum"
-homepage = "https://github.com/octofhir/ucum-rs"
+homepage = "https://octofhir.github.io/ucum-rs/"
 include = [
     "/ucum-essence.xml",
     "/src",
     "/benches",
     "/build.rs",
     "/README.md",
+    "/TUTORIAL.md",
+    "/USER_GUIDE.md",
     "/CHANGELOG.md",
     "/LICENSE.md",
 ]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [workspace]
 members = [".", "wasm"]

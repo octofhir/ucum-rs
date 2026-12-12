@@ -1,7 +1,6 @@
 //! WebAssembly bindings for UCUM operations.
 //!
-//! This crate provides JavaScript-compatible bindings for `octofhir-ucum` and is
-//! published to npm as `@octofhir/ucum-wasm` via `wasm-pack`.
+//! Build the JavaScript bindings locally with `wasm-pack` from the workspace root.
 
 use octofhir_ucum::{
     ErrorKind, Number, UcumError, UnitArithmeticResult, UnitRecord, analyse,

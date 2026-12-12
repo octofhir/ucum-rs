@@ -103,3 +103,14 @@ fn either_operand_must_be_finite() {
         }
     }
 }
+
+#[test]
+fn logarithmic_domain_errors_are_independent_of_operand_order() {
+    let zero = FhirQuantity::with_ucum_code(0.0, "mol/L");
+    let ph = FhirQuantity::with_ucum_code(7.0, "[pH]");
+    for (left, right) in [(&zero, &ph), (&ph, &zero)] {
+        assert!(
+            matches!(are_equivalent(left, right), Err(FhirError::UcumError(err)) if matches!(err.kind, ErrorKind::OutOfDomain { .. }))
+        );
+    }
+}
