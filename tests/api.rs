@@ -169,6 +169,32 @@ fn defined_forms_are_the_commensurable_atoms() {
 }
 
 #[test]
+fn defined_forms_match_evaluation_for_every_registered_atom() {
+    use octofhir_ucum::{UnitExpr, evaluate};
+
+    let atoms: Vec<_> = get_all_units()
+        .iter()
+        .map(|unit| {
+            let value = evaluate(&UnitExpr::Symbol(unit.code.into())).unwrap();
+            (unit, value)
+        })
+        .collect();
+    for (atom, value) in &atoms {
+        let expected: Vec<_> = atoms
+            .iter()
+            .filter(|(_, other)| value.is_commensurable(other))
+            .map(|(unit, _)| unit.code)
+            .collect();
+        assert_eq!(
+            codes(&get_defined_forms(atom.code)),
+            expected,
+            "{}",
+            atom.code
+        );
+    }
+}
+
+#[test]
 fn property_validation_uses_the_xml_properties() {
     for (unit, property) in [
         ("m", "length"),

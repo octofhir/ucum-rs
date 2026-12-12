@@ -63,7 +63,17 @@ impl EvalResult {
     /// the same arbitrary atoms. A special unit is commensurable with its corresponding
     /// proper unit.
     pub fn is_commensurable(&self, other: &Self) -> bool {
-        self.dim == other.dim && self.arbitrary == other.arbitrary
+        self.matches_dimension(&other.dim, &other.arbitrary)
+    }
+
+    // The build-time registry already contains resolved dimensions and sorted
+    // arbitrary atoms, including the reference dimensions of special units.
+    pub(crate) fn matches_atom(&self, atom: &UnitRecord) -> bool {
+        self.matches_dimension(&atom.dim, atom.arbitrary)
+    }
+
+    fn matches_dimension(&self, dim: &Dimension, arbitrary: &[(&str, i32)]) -> bool {
+        &self.dim == dim && self.arbitrary == arbitrary
     }
 }
 

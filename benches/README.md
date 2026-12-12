@@ -16,6 +16,8 @@ Use one of these filters after `--` to measure a particular workload.
 | `evaluation/compound` | Evaluate an already parsed `kg.m/s2` expression |
 | `conversion/temperature` | Convert Celsius to Fahrenheit (`Cel` to `[degF]`) |
 | `conversion/levels` | Convert decibels to nepers (`dB` to `Np`) |
+| `registry/defined_forms` | Enumerate compatible atoms for length, temperature, arbitrary units and force |
+| `registry/check_property` | Check that a measurement in `mm[Hg]` is a pressure |
 | `real_world_usage/engineering_calc` | Analyse `kPa.m2`, pressure times area |
 
 ## Compare a change

@@ -304,8 +304,7 @@ pub fn validate_in_property(expression: &str, property: &str) -> Result<bool, Uc
             continue;
         }
         known = true;
-        let unit_result = evaluate(&UnitExpr::Symbol(unit.code.to_string()))?;
-        if unit_result.is_commensurable(&result) {
+        if result.matches_atom(unit) {
             return Ok(true);
         }
     }
@@ -790,10 +789,7 @@ pub fn get_defined_forms(expression: &str) -> Vec<&'static UnitRecord> {
     };
     get_all_units()
         .iter()
-        .filter(|unit| {
-            evaluate(&UnitExpr::Symbol(unit.code.to_string()))
-                .is_ok_and(|r| r.is_commensurable(&result))
-        })
+        .filter(|unit| result.matches_atom(unit))
         .collect()
 }
 

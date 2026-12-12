@@ -158,6 +158,21 @@ fn bench_edge_cases(c: &mut Criterion) {
     group.finish();
 }
 
+/// Look up compatible choices for a quantity before converting it.
+fn bench_registry(c: &mut Criterion) {
+    use octofhir_ucum::{get_defined_forms, validate_in_property};
+    let mut group = c.benchmark_group("registry");
+    for unit in ["m", "K", "[IU]", "kg.m/s2"] {
+        group.bench_with_input(BenchmarkId::new("defined_forms", unit), unit, |b, code| {
+            b.iter(|| get_defined_forms(black_box(code)))
+        });
+    }
+    group.bench_function("check_property", |b| {
+        b.iter(|| validate_in_property(black_box("mm[Hg]"), black_box("pressure")))
+    });
+    group.finish();
+}
+
 /// End-to-end usage patterns
 fn bench_real_world_usage(c: &mut Criterion) {
     let mut group = c.benchmark_group("real_world_usage");
@@ -188,6 +203,7 @@ criterion_group!(
     bench_decimal_parsing,
     bench_parser_features,
     bench_edge_cases,
+    bench_registry,
     bench_real_world_usage
 );
 criterion_main!(benches);
