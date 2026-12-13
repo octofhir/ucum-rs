@@ -8,7 +8,7 @@
 
 use core::cmp::Ordering;
 use core::fmt;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 
 /// A decimal number `mantissa × 10^exponent`, normalized so that the mantissa is zero or
 /// has an absolute value in [1, 10). Results of arithmetic are rounded to 28 significant
@@ -187,6 +187,39 @@ impl Number {
             mantissa: self.mantissa.abs(),
             exponent: self.exponent,
         }
+    }
+
+    pub(crate) fn round_places(self, places: u32, mode: RoundingStrategy) -> Option<Self> {
+        self.round_mantissa(i64::from(places) + i64::from(self.exponent), mode)
+    }
+
+    pub(crate) fn round_significant(self, digits: u32, mode: RoundingStrategy) -> Option<Self> {
+        self.round_mantissa(i64::from(digits) - 1, mode)
+    }
+
+    // A normalized mantissa has exactly one digit before the decimal point.
+    // Round it directly so even a very large or small value needs no f64 scaling.
+    fn round_mantissa(self, places: i64, mode: RoundingStrategy) -> Option<Self> {
+        if places >= i64::from(self.mantissa.scale()) {
+            return Some(self);
+        }
+        if places >= 0 {
+            let mantissa = self.mantissa.round_dp_with_strategy(places as u32, mode);
+            return Self::new(mantissa, self.exponent);
+        }
+        // The entire value lies between zero and one rounding increment.
+        // Beyond the first place its magnitude is always below half an increment,
+        // so preserving its sign and a nonzero fraction suffices for all modes.
+        let divisor = if places == -1 {
+            Decimal::TEN
+        } else {
+            Decimal::ONE_HUNDRED
+        };
+        let mantissa = (self.mantissa / divisor).round_dp_with_strategy(0, mode);
+        Self::new(
+            mantissa,
+            i32::try_from(i64::from(self.exponent) - places).ok()?,
+        )
     }
 
     /// `self × other`, or `None` when the exponent overflows.

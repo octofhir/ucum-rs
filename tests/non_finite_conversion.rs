@@ -103,6 +103,55 @@ fn finite_conversions_still_work() {
 }
 
 #[test]
+fn decimal_rounding_respects_ties_and_exact_digits_after_conversion() {
+    let round = |mg, precision, rounding| {
+        let ctx = AdvancedConversionContext {
+            precision,
+            rounding,
+            ..Default::default()
+        };
+        convert_with_context(mg, "mg", "g", &ctx).unwrap().value
+    };
+    for precision in [DecimalPrecision::Fixed(2), DecimalPrecision::Significant(3)] {
+        assert_eq!(
+            round(1005.0, precision.clone(), RoundingMode::Nearest),
+            1.01
+        );
+        assert_eq!(round(-1005.0, precision, RoundingMode::Nearest), -1.01);
+    }
+    let hundredths = |mg, mode| round(mg, DecimalPrecision::Fixed(2), mode);
+    assert_eq!(hundredths(290.0, RoundingMode::Truncate), 0.29);
+    assert_eq!(hundredths(70.0, RoundingMode::Up), 0.07);
+    assert_eq!(hundredths(5.0, RoundingMode::Nearest), 0.01);
+    assert_eq!(hundredths(0.9, RoundingMode::Nearest), 0.0);
+    assert_eq!(hundredths(-0.01, RoundingMode::Down), -0.01);
+    assert_eq!(hundredths(-0.01, RoundingMode::Up), 0.0);
+}
+
+#[test]
+fn rounding_handles_extreme_scales_and_reports_real_overflow() {
+    for (value, precision) in [
+        (f64::MAX, DecimalPrecision::Fixed(2)),
+        (1e-320, DecimalPrecision::Significant(2)),
+        (1.2345, DecimalPrecision::Fixed(u32::MAX)),
+        (1.2345, DecimalPrecision::Significant(u32::MAX)),
+        (1.2345, DecimalPrecision::Significant(1 << 31)),
+    ] {
+        let rounded = convert_with_context(value, "g", "g", &context(precision)).unwrap();
+        assert_eq!(rounded.value, value);
+    }
+    assert_overflow(
+        convert_with_context(
+            f64::MAX,
+            "g",
+            "g",
+            &context(DecimalPrecision::Significant(1)),
+        ),
+        "rounding to 2e308",
+    );
+}
+
+#[test]
 fn rounding_modes_are_applied() {
     let round = |rounding| {
         let context = AdvancedConversionContext {

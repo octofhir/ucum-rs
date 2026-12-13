@@ -1209,6 +1209,7 @@ fn prepare_conversion(from: &str, to: &str) -> Result<evaluator::Conversion, Ucu
 }
 
 /// Convert a value from one unit to another, with rounding and case options.
+/// Rounding uses the shortest decimal representation of the converted value.
 ///
 /// ```
 /// use octofhir_ucum::{convert_with_context, AdvancedConversionContext, DecimalPrecision};
@@ -1219,6 +1220,8 @@ fn prepare_conversion(from: &str, to: &str) -> Result<evaluator::Conversion, Ucu
 /// };
 /// let result = convert_with_context(1.0, "[in_i]", "cm", &context).unwrap();
 /// assert_eq!(result.value, 2.54);
+/// let result = convert_with_context(1005.0, "mg", "g", &context).unwrap();
+/// assert_eq!(result.value, 1.01);
 /// ```
 ///
 /// # Errors
@@ -1235,25 +1238,7 @@ pub fn convert_with_context(
     let converted = convert_evaluated(value, from, &from_eval, to, &to_eval)?;
     let linear = evaluator::linear_conversion(&from_eval, &to_eval);
 
-    let round = |x: f64| match context.rounding {
-        RoundingMode::Nearest => math::round(x),
-        RoundingMode::Up => math::ceil(x),
-        RoundingMode::Down => math::floor(x),
-        RoundingMode::Truncate => math::trunc(x),
-    };
-    let final_value = match context.precision {
-        DecimalPrecision::Default => converted,
-        DecimalPrecision::Fixed(places) => {
-            let multiplier = math::powi(10.0, places as i32);
-            round(converted * multiplier) / multiplier
-        }
-        DecimalPrecision::Significant(sig_figs) if converted != 0.0 => {
-            let magnitude = math::floor(math::log10(converted.abs()));
-            let factor = math::powi(10.0, (sig_figs as i32 - 1) - magnitude as i32);
-            round(converted * factor) / factor
-        }
-        DecimalPrecision::Significant(_) => converted,
-    };
+    let final_value = round_converted(converted, context)?;
     let precision_info = match context.precision {
         DecimalPrecision::Default => "default".to_string(),
         DecimalPrecision::Fixed(places) => format!("{places} decimal places"),
@@ -1267,6 +1252,32 @@ pub fn convert_with_context(
         precision_info,
         used_special_units: from_eval.special.is_some() || to_eval.special.is_some(),
     })
+}
+
+fn round_converted(value: f64, context: &AdvancedConversionContext) -> Result<f64, UcumError> {
+    use rust_decimal::RoundingStrategy;
+    let mode = match context.rounding {
+        RoundingMode::Nearest => RoundingStrategy::MidpointAwayFromZero,
+        RoundingMode::Up => RoundingStrategy::ToPositiveInfinity,
+        RoundingMode::Down => RoundingStrategy::ToNegativeInfinity,
+        RoundingMode::Truncate => RoundingStrategy::ToZero,
+    };
+    let overflow = || UcumError::precision_overflow("rounding", &format!("{value:?}"));
+    let rounded = match context.precision {
+        DecimalPrecision::Default => return Ok(value),
+        DecimalPrecision::Fixed(places) => {
+            Number::from_f64(value).and_then(|n| n.round_places(places, mode))
+        }
+        DecimalPrecision::Significant(digits) => {
+            Number::from_f64(value).and_then(|n| n.round_significant(digits, mode))
+        }
+    }
+    .ok_or_else(overflow)?;
+    check_number(
+        rounded.to_f64().copysign(value),
+        rounded.is_zero(),
+        overflow,
+    )
 }
 
 /// Convert a value between two evaluated expressions, after checking that they are
