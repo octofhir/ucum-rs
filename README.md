@@ -49,9 +49,46 @@ UCUM codes are case-sensitive by default. Write `um` for micrometres and
 
 ## Convert repeated readings
 
-For a stream or a batch with the same source and target units, create a
-`UnitConverter` once. It checks compatibility up front and reuses the
-conversion for each reading. The loop also works with `no_std` and `alloc`.
+### Keep the result of every reading
+
+With `octofhir-ucum` 0.9.4, call `convert` for each row. Keep the row ID
+alongside the result so a bad reading can be reported without discarding
+later rows. Here a power meter reports watts and the destination stores
+bels relative to one watt.
+
+```rust
+use octofhir_ucum::convert;
+
+fn main() {
+    let readings = [(101, 1.0), (102, -1.0), (103, f64::NAN), (104, 10.0)];
+    let results = readings.map(|(id, watts)| {
+        let level = convert(watts, "W", "B[W]").map_err(|error| error.kind.code());
+        (id, level)
+    });
+    assert_eq!(
+        results,
+        [
+            (101, Ok(0.0)),
+            (102, Err("out_of_domain")),
+            (103, Err("non_finite_value")),
+            (104, Ok(1.0)),
+        ]
+    );
+}
+```
+
+### Prepare a unit pair once
+
+`UnitConverter` is available in this checkout and was added after 0.9.4.
+For a project next to a clone of this repository, use a local dependency.
+
+```toml
+[dependencies]
+octofhir-ucum = { path = "../ucum-rs" }
+```
+
+`UnitConverter` checks compatibility up front and reuses the conversion
+for each reading. The loop also works with `no_std` and `alloc`.
 
 ```rust
 use octofhir_ucum::{UcumError, UnitConverter};

@@ -119,7 +119,7 @@ cannot be mixed.
 | `analyse` | Dimension, magnitude, arbitrary atoms, special unit |
 | `is_comparable` | Commensurability |
 | `convert`, `convert_with_context` | Conversion, with rounding and case options |
-| `UnitConverter::new(from, to)` | Prepare a pair of units once and call `converter.convert(value)` for each reading |
+| `UnitConverter::new(from, to)` | In this checkout, prepare a pair once and reuse `converter.convert(value)`. For 0.9.4, use [`convert` per row](README.md#keep-the-result-of-every-reading) |
 | `get_canonical_units`, `canonicalize_expression` | Canonical unit in base units |
 | `optimize_expression`, `simplify_expression` | Equal, easier to read expressions |
 | `multiply`, `divide_by` | Arithmetic on quantities |
