@@ -16,6 +16,51 @@ pub fn start() {
     console_error_panic_hook::set_once();
 }
 
+// serde-wasm-bindgen returns plain objects. Describe them in the generated
+// .d.ts and keep the JavaScript shapes covered by playground/check-wasm.mjs.
+#[wasm_bindgen(typescript_custom_section)]
+const TYPES: &str = r#"
+/** Exponents in the order m, s, g, rad, K, C, cd. */
+export type Dimension = [number, number, number, number, number, number, number];
+
+export interface UnitInfo {
+    code: string;
+    display_name: string;
+    property: string;
+}
+
+export interface SearchResult {
+    units: UnitInfo[];
+}
+
+interface Magnitude {
+    dimension: Dimension;
+    /** Use factor_exact when the magnitude is outside the number range. */
+    factor: number | undefined;
+    factor_exact: string;
+}
+
+export interface CanonicalUnit extends Magnitude {
+    unit: string;
+    offset: number | undefined;
+    offset_exact: string;
+}
+
+export interface UnitArithmetic extends Magnitude {
+    expression: string;
+    is_dimensionless: boolean;
+}
+
+export interface UnitAnalysis extends UnitArithmetic {
+    scale: number | undefined;
+    scale_exact: string;
+    offset: number | undefined;
+    offset_exact: string;
+    arbitrary: [string, number][];
+    special: string | undefined;
+}
+"#;
+
 #[derive(Serialize, Deserialize)]
 pub struct JsError {
     pub message: String,
@@ -148,7 +193,7 @@ pub fn validate(expression: &str) -> Result<bool, JsValue> {
     }
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(unchecked_return_type = "UnitAnalysis")]
 pub fn analyze(expression: &str) -> Result<JsValue, JsValue> {
     match analyse(expression) {
         Ok(analysis) => {
@@ -178,7 +223,7 @@ pub fn analyze(expression: &str) -> Result<JsValue, JsValue> {
     }
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(unchecked_return_type = "CanonicalUnit")]
 pub fn get_canonical(expression: &str) -> Result<JsValue, JsValue> {
     match get_canonical_units(expression) {
         Ok(canonical) => {
@@ -210,7 +255,7 @@ pub fn comparable(unit1: &str, unit2: &str) -> Result<bool, JsValue> {
     }
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(unchecked_return_type = "SearchResult | null")]
 pub fn search(query: &str) -> JsValue {
     let results = core_search_units(query);
     let unit_infos: Vec<UnitInfo> = results
@@ -221,7 +266,7 @@ pub fn search(query: &str) -> JsValue {
     to_value(&search_result).unwrap_or(JsValue::NULL)
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(unchecked_return_type = "UnitInfo")]
 pub fn get_unit_info(code: &str) -> Result<JsValue, JsValue> {
     match find_unit(code) {
         Some(unit) => {
@@ -239,7 +284,7 @@ pub fn get_unit_info(code: &str) -> Result<JsValue, JsValue> {
     }
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(unchecked_return_type = "SearchResult | null")]
 pub fn list_units(filter: Option<String>) -> JsValue {
     let all_units = core_search_units("");
     let filtered_units: Vec<UnitInfo> = if let Some(f) = filter {
@@ -273,12 +318,12 @@ fn arithmetic_result(result: Result<UnitArithmeticResult, UcumError>) -> Result<
     }
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(unchecked_return_type = "UnitArithmetic")]
 pub fn multiply_units(unit1: &str, unit2: &str) -> Result<JsValue, JsValue> {
     arithmetic_result(unit_multiply(unit1, unit2))
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(unchecked_return_type = "UnitArithmetic")]
 pub fn divide_units(unit1: &str, unit2: &str) -> Result<JsValue, JsValue> {
     arithmetic_result(unit_divide(unit1, unit2))
 }

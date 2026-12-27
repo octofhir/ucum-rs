@@ -276,7 +276,7 @@ export const useUcum = () => {
 
       try {
         const result = await queueWasmCall(() => ucumWasm?.list_units(filter || null));
-        return { units: Array.isArray(result) ? result : [] };
+        return { units: result?.units ?? [] };
       } catch (error: any) {
         if (error && typeof error === 'object' && error.message) {
           return { error: error.message };
