@@ -612,7 +612,7 @@ fn arithmetic(
     .ok_or_else(overflow)?;
     let mut dim = a.dim.0;
     evaluator::add_scaled_dim(&mut dim, &b.dim, exp)?;
-    let arbitrary = evaluator::combine(&a.arbitrary, &b.arbitrary, exp);
+    let arbitrary = evaluator::combine(a.arbitrary, b.arbitrary, exp);
     let dim = Dimension(dim);
     Ok(UnitResult {
         value: check_number(value.to_f64(), value.is_zero(), overflow)?,
@@ -679,7 +679,7 @@ pub fn unit_multiply(unit1: &str, unit2: &str) -> Result<UnitArithmeticResult, U
             }
         }
     };
-    unit_arithmetic(expression, &a, &b, 1)
+    unit_arithmetic(expression, a, b, 1)
 }
 
 /// Divide one unit expression by another.
@@ -708,13 +708,13 @@ pub fn unit_divide(numerator: &str, denominator: &str) -> Result<UnitArithmeticR
         }
         _ => UnitExpr::Quotient(Box::new(left), Box::new(right)).to_string(),
     };
-    unit_arithmetic(expression, &a, &b, -1)
+    unit_arithmetic(expression, a, b, -1)
 }
 
 fn unit_arithmetic(
     expression: String,
-    a: &EvalResult,
-    b: &EvalResult,
+    a: EvalResult,
+    b: EvalResult,
     exp: i32,
 ) -> Result<UnitArithmeticResult, UcumError> {
     // Two operands each nested up to the limit can join into an expression nested deeper,
@@ -729,7 +729,7 @@ fn unit_arithmetic(
     .ok_or_else(|| UcumError::precision_overflow("unit arithmetic", &expression))?;
     let mut dim = a.dim.0;
     evaluator::add_scaled_dim(&mut dim, &b.dim, exp)?;
-    let arbitrary = evaluator::combine(&a.arbitrary, &b.arbitrary, exp);
+    let arbitrary = evaluator::combine(a.arbitrary, b.arbitrary, exp);
     Ok(UnitArithmeticResult {
         factor,
         is_dimensionless: dim == [0; 7] && arbitrary.is_empty(),

@@ -113,3 +113,12 @@ fn an_arbitrary_unit_is_not_dimensionless() {
     assert!(!validate_in_property("[IU]", "dimensionless").unwrap());
     assert!(validate_in_property("[IU]", "arbitrary").unwrap());
 }
+
+#[test]
+fn powers_and_reciprocals_preserve_and_cancel_arbitrary_atoms() {
+    assert!(unit_divide("[IU]2", "[iU]2").unwrap().is_dimensionless);
+    assert!(unit_multiply("[IU]", "/[iU]").unwrap().is_dimensionless);
+    assert!(unit_multiply("[IU]0", "1").unwrap().is_dimensionless);
+    assert_eq!(convert(2.0, "/[IU]", "[iU]-1").unwrap(), 2.0);
+    assert!(convert(2.0, "/[IU]", "[iU]").is_err());
+}

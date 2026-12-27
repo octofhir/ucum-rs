@@ -104,7 +104,7 @@ fn multiply(a: EvalResult, b: EvalResult) -> Result<EvalResult, UcumError> {
                     .checked_mul(b.factor)
                     .ok_or_else(|| overflow("multiplication"))?,
                 dim: Dimension(dim),
-                arbitrary: combine(&a.arbitrary, &b.arbitrary, 1),
+                arbitrary: combine(a.arbitrary, b.arbitrary, 1),
                 special: None,
             })
         }
@@ -158,19 +158,32 @@ fn power(term: EvalResult, exp: i32) -> Result<EvalResult, UcumError> {
     Ok(EvalResult {
         factor,
         dim: Dimension(dim),
-        arbitrary: combine(&[], &term.arbitrary, exp),
+        arbitrary: combine(Vec::new(), term.arbitrary, exp),
         special: None,
     })
 }
 
 /// `a + b × exp` for sorted lists of atoms with exponents.
 pub(crate) fn combine(
-    a: &[(&'static str, i32)],
-    b: &[(&'static str, i32)],
+    mut atoms: Vec<(&'static str, i32)>,
+    mut b: Vec<(&'static str, i32)>,
     exp: i32,
 ) -> Vec<(&'static str, i32)> {
-    let mut atoms: Vec<(&'static str, i32)> = a.to_vec();
-    for &(atom, e) in b {
+    // Most ratios have arbitrary atoms on only one side. Preserve their
+    // sorted storage for products, reciprocals and powers.
+    if b.is_empty() {
+        return atoms;
+    }
+    if atoms.is_empty() {
+        if exp != 1 {
+            for (_, e) in &mut b {
+                *e = e.saturating_mul(exp);
+            }
+            b.retain(|&(_, e)| e != 0);
+        }
+        return b;
+    }
+    for (atom, e) in b {
         let e = e.saturating_mul(exp);
         match atoms.binary_search_by(|(x, _)| x.cmp(&atom)) {
             Ok(i) => atoms[i].1 = atoms[i].1.saturating_add(e),
