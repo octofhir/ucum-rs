@@ -27,11 +27,23 @@ fn is_symbol_char(b: u8) -> bool {
     (33..=126).contains(&b) && !b"\"()+-./=[]{}".contains(&b)
 }
 
-/// A symbol that needs neither bracket parsing nor exponent splitting.
-/// Trailing digits could instead be an exponent or a numeric component.
+/// Recognize an unmodified symbol, including a single final bracket group as
+/// in mm[Hg] or [IU]. More complex forms go through the full parser.
 pub(crate) fn is_plain_symbol(input: &str) -> bool {
-    input.as_bytes().last().is_some_and(|b| !b.is_ascii_digit())
-        && input.bytes().all(is_symbol_char)
+    match input.as_bytes().last() {
+        None | Some(b'0'..=b'9') => false,
+        Some(b']') => {
+            let Some((prefix, body)) = input[..input.len() - 1].split_once('[') else {
+                return false;
+            };
+            prefix.bytes().all(is_symbol_char)
+                && !body.is_empty()
+                && body
+                    .bytes()
+                    .all(|b| b.is_ascii_graphic() && !matches!(b, b'[' | b']'))
+        }
+        _ => input.bytes().all(is_symbol_char),
+    }
 }
 
 /// How many levels an expression can nest, along any path of its syntax tree: each pair of
@@ -353,13 +365,16 @@ mod tests {
 
     #[test]
     fn plain_symbols_parse_as_one_unmodified_symbol() {
-        for input in ["m", "Cel", "10*", "a2b", "%", "kg"] {
+        for input in [
+            "m", "Cel", "10*", "a2b", "%", "kg", "[in_i]", "mm[Hg]", "[H2O]", "[a.b]", "[b-a]",
+            "1[d]",
+        ] {
             assert!(is_plain_symbol(input));
             assert_eq!(parse(input), symbol(input));
         }
         for input in [
-            "", "1", "0", "m2", "m+2", "s-1", "10*3", "m.s", "m/s", "[in_i]", "m{a}", "(m)", " m",
-            "µg",
+            "", "1", "0", "m2", "m+2", "s-1", "10*3", "m.s", "m/s", "[a]2", "m[", "[[]]", "[a][b]",
+            "[a b]", "µ[g]", "[µ]", "m{a}", "(m)", " m", "µg",
         ] {
             assert!(!is_plain_symbol(input), "{input}");
         }

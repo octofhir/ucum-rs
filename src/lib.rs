@@ -1496,6 +1496,13 @@ mod borrowed_tests {
                 "dB",
                 "s/unknown",
                 "unknown/g",
+                "mm[Hg]",
+                "[IU]/mL",
+                "mg/[in_i]",
+                "[degF]",
+                "[a.b]",
+                "[unknown]/g",
+                "g/[unknown]",
             ] {
                 let tree = parse_expression(expression).unwrap();
                 let expected = evaluate_in(&tree, expression, case);
@@ -1516,7 +1523,11 @@ mod borrowed_tests {
             "",
             "1",
             "/min",
-            "mm[Hg]",
+            "mm[Hg]2",
+            "m[Hg",
+            "mm[[Hg]]",
+            "[a][b]",
+            "[a/b]",
             "kg/m2",
             "g/mL/d",
             "m{a}",
