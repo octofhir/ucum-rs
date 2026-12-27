@@ -94,6 +94,10 @@ fn fhir_units_convert() {
         (120.0, "mm[Hg]", "kPa", 15.998_64),
         (5.0, "10*9/L", "10*3/uL", 5.0),
         (1.0, "mL/min", "L/h", 0.06),
+        (24.0, "mg/kg/d", "ug/kg/h", 1000.0),
+        (1.0, "kg/m2", "g/m2", 1000.0),
+        (60.0, "/min", "s-1", 1.0),
+        (1.0, "m/s/s", "cm/s2", 100.0),
         (1.0, "kcal", "kJ", 4.184),
     ] {
         let actual = convert(value, from, to).unwrap();

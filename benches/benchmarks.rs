@@ -82,7 +82,9 @@ fn bench_evaluation(c: &mut Criterion) {
 fn bench_api_operations(c: &mut Criterion) {
     let mut group = c.benchmark_group("api");
     group.bench_function("validate", |b| b.iter(|| validate(black_box("kg.m/s2"))));
-    for code in ["mg", "mg/dL", "kg/m2", "mm[Hg]"] {
+    for code in [
+        "mg", "mg/dL", "kg/m2", "mm[Hg]", "10*3/uL", "mg/kg/d", "/min",
+    ] {
         group.bench_with_input(BenchmarkId::new("validate_unit", code), code, |b, code| {
             b.iter(|| validate(black_box(code)).unwrap())
         });
@@ -100,6 +102,8 @@ fn bench_conversion(c: &mut Criterion) {
     for (name, from, to) in [
         ("linear", "mg/dL", "g/L"),
         ("speed", "km/h", "m/s"),
+        ("acceleration", "m/s/s", "cm/s2"),
+        ("reciprocal", "/min", "s-1"),
         ("customary", "[lb_av]", "kg"),
         ("temperature", "Cel", "[degF]"),
         ("levels", "dB", "Np"),

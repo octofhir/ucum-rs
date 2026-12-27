@@ -256,21 +256,53 @@ pub fn lookup_unit(
     find_atom(code, case).map(|unit| (None, unit))
 }
 
-/// Evaluate a single symbol or a ratio such as mg/dL without owning its
-/// syntax tree. Check both operands before lookup so syntax errors always
-/// take precedence over unknown units, just as with the full parser.
+/// Evaluate a symbol, reciprocal or common rate such as mg/kg/d. Check
+/// all syntax before lookup to preserve the parser's error precedence.
+/// Longer chains fall back to the parser and its nesting limit.
 pub(crate) fn evaluate_borrowed(input: &str, case: Case) -> Option<Result<EvalResult, UcumError>> {
-    use crate::parser::is_plain_symbol;
-    if let Some((a, b)) = input.split_once('/') {
-        if !is_plain_symbol(a) || !is_plain_symbol(b) {
-            return None;
-        }
-        Some(simple_unit(a, case).and_then(|left| divide(left, simple_unit(b, case)?)))
-    } else if is_plain_symbol(input) {
-        Some(simple_unit(input, case))
-    } else {
-        None
+    use crate::parser::{borrowed_component, is_plain_symbol};
+    let Some((a, b)) = input.split_once('/') else {
+        return if is_plain_symbol(input) {
+            Some(simple_unit(input, case))
+        } else {
+            Some(evaluate_component(borrowed_component(input)?, case))
+        };
+    };
+    if is_plain_symbol(a) && is_plain_symbol(b) {
+        return Some(simple_unit(a, case).and_then(|left| divide(left, simple_unit(b, case)?)));
     }
+    evaluate_rate(a, b, case)
+}
+
+fn evaluate_component(
+    (symbol, exponent): (&str, Option<i32>),
+    case: Case,
+) -> Result<EvalResult, UcumError> {
+    let value = simple_unit(symbol, case)?;
+    match exponent {
+        Some(exp) => power(value, exp),
+        None => Ok(value),
+    }
+}
+
+fn evaluate_rate(numerator: &str, rest: &str, case: Case) -> Option<Result<EvalResult, UcumError>> {
+    use crate::parser::borrowed_component;
+    let (denominator, last) = match rest.split_once('/') {
+        Some((a, b)) => (borrowed_component(a)?, Some(borrowed_component(b)?)),
+        None => (borrowed_component(rest)?, None),
+    };
+    let left = if numerator.is_empty() {
+        Ok(EvalResult::scalar(Number::ONE))
+    } else {
+        evaluate_component(borrowed_component(numerator)?, case)
+    };
+    Some(left.and_then(|value| {
+        let result = divide(value, evaluate_component(denominator, case)?)?;
+        match last {
+            Some(component) => divide(result, evaluate_component(component, case)?),
+            None => Ok(result),
+        }
+    }))
 }
 
 fn simple_unit(code: &str, case: Case) -> Result<EvalResult, UcumError> {

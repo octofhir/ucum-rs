@@ -46,6 +46,24 @@ pub(crate) fn is_plain_symbol(input: &str) -> bool {
     }
 }
 
+/// Borrow the symbol and optional exponent of a single component. Numeric
+/// factors, ambiguous suffixes and overflow stay with the diagnostic parser.
+pub(crate) fn borrowed_component(input: &str) -> Option<(&str, Option<i32>)> {
+    if !input.as_bytes().last()?.is_ascii_digit() {
+        return is_plain_symbol(input).then_some((input, None));
+    }
+    let digits = input.bytes().rev().take_while(u8::is_ascii_digit).count();
+    let mut end = input.len() - digits;
+    if matches!(input.as_bytes().get(end.checked_sub(1)?), Some(b'+' | b'-')) {
+        end -= 1;
+    }
+    let (symbol, exponent) = input.split_at(end);
+    if !is_plain_symbol(symbol) {
+        return None;
+    }
+    Some((symbol, Some(exponent.parse().ok()?)))
+}
+
 /// How many levels an expression can nest, along any path of its syntax tree: each pair of
 /// parentheses is a level, each solidus, which nests the term before it (`a/b/c` is
 /// `(a/b)/c`, UCUM §7.4), and each product of several terms. `m/m/m` has 2 levels, `((m))` 2,
