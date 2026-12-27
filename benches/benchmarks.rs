@@ -2,7 +2,8 @@
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use octofhir_ucum::{
-    Number, UnitConverter, analyse, convert, evaluate, parse_expression, validate,
+    Case, Number, UnitConverter, analyse, convert, evaluate, parse_expression, validate,
+    validate_with_case,
 };
 use std::hint::black_box;
 
@@ -88,6 +89,13 @@ fn bench_api_operations(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("validate_unit", code), code, |b, code| {
             b.iter(|| validate(black_box(code)).unwrap())
         });
+    }
+    for code in ["pal", "mg/dl", "mg/kg/d"] {
+        group.bench_with_input(
+            BenchmarkId::new("validate_insensitive", code),
+            code,
+            |b, code| b.iter(|| validate_with_case(black_box(code), Case::Insensitive).unwrap()),
+        );
     }
     group.bench_function("validate_invalid", |b| {
         b.iter(|| validate(black_box("kg.mx/s2")))

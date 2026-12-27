@@ -204,6 +204,31 @@ pub(crate) fn add_scaled_dim(
     Ok(())
 }
 
+// Bound stack storage by the generated registry, never by user input.
+const fn longest_code(table: &[(&str, usize)]) -> usize {
+    let mut max = 0;
+    let mut i = 0;
+    while i < table.len() {
+        let len = table[i].0.len();
+        if len > max {
+            max = len;
+        }
+        i += 1;
+    }
+    max
+}
+
+fn insensitive_index<const N: usize>(code: &str, table: &[(&str, usize)]) -> Option<usize> {
+    let mut buf = [0u8; N];
+    let upper = buf.get_mut(..code.len())?;
+    upper.copy_from_slice(code.as_bytes());
+    upper.make_ascii_uppercase();
+    table
+        .binary_search_by(|(key, _)| key.as_bytes().cmp(upper))
+        .ok()
+        .map(|i| table[i].1)
+}
+
 pub(crate) fn find_atom(code: &str, case: Case) -> Option<&'static UnitRecord> {
     match case {
         Case::Sensitive => registry::UNITS
@@ -211,11 +236,8 @@ pub(crate) fn find_atom(code: &str, case: Case) -> Option<&'static UnitRecord> {
             .ok()
             .map(|i| &registry::UNITS[i]),
         Case::Insensitive => {
-            let upper = code.to_ascii_uppercase();
-            registry::UNITS_CI
-                .binary_search_by(|(c, _)| (*c).cmp(upper.as_str()))
-                .ok()
-                .map(|i| &registry::UNITS[registry::UNITS_CI[i].1])
+            const MAX: usize = longest_code(registry::UNITS_CI);
+            insensitive_index::<MAX>(code, registry::UNITS_CI).map(|i| &registry::UNITS[i])
         }
     }
 }
@@ -227,11 +249,8 @@ pub(crate) fn find_prefix(code: &str, case: Case) -> Option<&'static Prefix> {
             .ok()
             .map(|i| &registry::PREFIXES[i]),
         Case::Insensitive => {
-            let upper = code.to_ascii_uppercase();
-            registry::PREFIXES_CI
-                .binary_search_by(|(c, _)| (*c).cmp(upper.as_str()))
-                .ok()
-                .map(|i| &registry::PREFIXES[registry::PREFIXES_CI[i].1])
+            const MAX: usize = longest_code(registry::PREFIXES_CI);
+            insensitive_index::<MAX>(code, registry::PREFIXES_CI).map(|i| &registry::PREFIXES[i])
         }
     }
 }
@@ -599,6 +618,36 @@ impl Conversion {
                 exact(Number::from_f64(r).and_then(|r| r.checked_div(special.scale)))
             }
             None => Ok(y),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn insensitive_lookup_covers_the_registry_and_rejects_long_inputs() {
+        // L and [IU] each have two spellings in the source registry.
+        // Keep the same alias selected by the previous string search.
+        for &(code, _) in registry::UNITS_CI {
+            let position = registry::UNITS_CI
+                .binary_search_by_key(&code, |&(key, _)| key)
+                .unwrap();
+            let index = registry::UNITS_CI[position].1;
+            let lower = code.to_ascii_lowercase();
+            let atom = find_atom(&lower, Case::Insensitive).unwrap();
+            assert_eq!(atom.code, registry::UNITS[index].code, "{code}");
+        }
+        for &(code, index) in registry::PREFIXES_CI {
+            let lower = code.to_ascii_lowercase();
+            let prefix = find_prefix(&lower, Case::Insensitive).unwrap();
+            assert_eq!(prefix.symbol, registry::PREFIXES[index].symbol, "{code}");
+        }
+        let oversized = "a".repeat(longest_code(registry::UNITS_CI) + 1);
+        for input in [oversized.as_str(), "µ", ""] {
+            assert!(find_atom(input, Case::Insensitive).is_none());
+            assert!(find_prefix(input, Case::Insensitive).is_none());
         }
     }
 }
