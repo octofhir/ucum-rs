@@ -51,7 +51,7 @@ UCUM codes are case-sensitive by default. Write `um` for micrometres and
 
 ### Keep the result of every reading
 
-With `octofhir-ucum` 0.9.4, call `convert` for each row. Keep the row ID
+Call `convert` for each row. Keep the row ID
 alongside the result so a bad reading can be reported without discarding
 later rows. Here a power meter reports watts and the destination stores
 bels relative to one watt.
@@ -79,12 +79,11 @@ fn main() {
 
 ### Prepare a unit pair once
 
-`UnitConverter` is available in this checkout and was added after 0.9.4.
-For a project next to a clone of this repository, use a local dependency.
+Use `UnitConverter` from version 0.9.5 or later for a stream of measurements with the same source and target units.
 
 ```toml
 [dependencies]
-octofhir-ucum = { path = "../ucum-rs" }
+octofhir-ucum = "0.9.5"
 ```
 
 `UnitConverter` checks compatibility up front and reuses the conversion
@@ -145,14 +144,14 @@ For a bare-metal application with an allocator, use this dependency.
 
 ```toml
 [dependencies]
-octofhir-ucum = { version = "0.9.4", default-features = false }
+octofhir-ucum = { version = "0.9.5", default-features = false }
 ```
 
 To use platform math and serializable errors in a service, enable both features.
 
 ```toml
 [dependencies]
-octofhir-ucum = { version = "0.9.4", default-features = false, features = ["platform-math", "serde"] }
+octofhir-ucum = { version = "0.9.5", default-features = false, features = ["platform-math", "serde"] }
 ```
 
 ## Command line
@@ -211,7 +210,7 @@ search as well. Both features are off by default.
 
 ```toml
 [dependencies]
-octofhir-ucum = { version = "0.9.4", default-features = false, features = ["fhir-quantity"] }
+octofhir-ucum = { version = "0.9.5", default-features = false, features = ["fhir-quantity"] }
 ```
 
 ```rust

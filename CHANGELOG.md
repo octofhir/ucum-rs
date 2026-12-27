@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-27
+
+### Added
+
+- Prepare a reusable `UnitConverter` for a stream of readings with the same
+  source and destination units. Each reading still returns its own result.
+- The WASM bindings describe object results in TypeScript. The playground
+  now displays units matching a property filter.
+
+### Changed
+
+- Reduce allocations while parsing symbols and decimal measurements,
+  looking up units without case sensitivity and combining arbitrary units.
+- Round decimal measurements without an intermediate binary scaling step.
+
 ## [0.9.4] - 2026-12-12
 
 ### Added
