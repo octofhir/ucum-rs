@@ -27,6 +27,13 @@ fn is_symbol_char(b: u8) -> bool {
     (33..=126).contains(&b) && !b"\"()+-./=[]{}".contains(&b)
 }
 
+/// A symbol that needs neither bracket parsing nor exponent splitting.
+/// Trailing digits could instead be an exponent or a numeric component.
+pub(crate) fn is_plain_symbol(input: &str) -> bool {
+    input.as_bytes().last().is_some_and(|b| !b.is_ascii_digit())
+        && input.bytes().all(is_symbol_char)
+}
+
 /// How many levels an expression can nest, along any path of its syntax tree: each pair of
 /// parentheses is a level, each solidus, which nests the term before it (`a/b/c` is
 /// `(a/b)/c`, UCUM §7.4), and each product of several terms. `m/m/m` has 2 levels, `((m))` 2,
@@ -99,33 +106,34 @@ impl<'a> Parser<'a> {
     /// The rest of a term after its first component, left to right (UCUM §7.4), with its
     /// levels of nesting.
     fn term_from(&mut self, (first, first_height): (UnitExpr, usize)) -> Result<(UnitExpr, usize)> {
-        let mut terms = vec![first];
+        let mut term = first;
         let mut height = first_height;
         loop {
-            match self.peek() {
-                Some(b'.') => {
+            // Only allocate a list for an actual product. A parenthesized
+            // product remains a single factor, even at the start of a term.
+            if self.peek() == Some(b'.') {
+                self.pos += 1;
+                let (second, second_height) = self.component_below()?;
+                let mut factors = vec![term, second];
+                height = height.max(second_height);
+                while self.peek() == Some(b'.') {
                     self.pos += 1;
-                    let (component, component_height) = self.component_below()?;
-                    terms.push(component);
-                    height = height.max(component_height);
+                    let (factor, factor_height) = self.component_below()?;
+                    factors.push(factor);
+                    height = height.max(factor_height);
                 }
-                Some(b'/') => {
-                    self.pos += 1;
-                    let (denominator, denominator_height) = self.component_below()?;
-                    let numerator_height = height + usize::from(terms.len() > 1);
-                    let numerator = fold(core::mem::take(&mut terms));
-                    let (quotient, quotient_height) = self.checked(
-                        UnitExpr::Quotient(Box::new(numerator), Box::new(denominator)),
-                        1 + numerator_height.max(denominator_height),
-                    )?;
-                    terms.push(quotient);
-                    height = quotient_height;
-                }
-                _ => {
-                    let height = height + usize::from(terms.len() > 1);
-                    return self.checked(fold(terms), height);
-                }
+                term = UnitExpr::Product(factors);
+                height += 1;
             }
+            if self.peek() != Some(b'/') {
+                return self.checked(term, height);
+            }
+            self.pos += 1;
+            let (denominator, denominator_height) = self.component_below()?;
+            (term, height) = self.checked(
+                UnitExpr::Quotient(Box::new(term), Box::new(denominator)),
+                1 + height.max(denominator_height),
+            )?;
         }
     }
 
@@ -270,15 +278,6 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// One term from the terms joined by '.'.
-fn fold(mut terms: Vec<UnitExpr>) -> UnitExpr {
-    if terms.len() == 1 {
-        terms.remove(0)
-    } else {
-        UnitExpr::Product(terms)
-    }
-}
-
 /// Parse a UCUM expression into its syntax tree.
 ///
 /// The syntax is checked; whether the symbols are units is checked by evaluation (see
@@ -350,6 +349,36 @@ mod tests {
 
     fn power(s: &str, exp: i32) -> UnitExpr {
         UnitExpr::Power(Box::new(symbol(s)), exp)
+    }
+
+    #[test]
+    fn plain_symbols_parse_as_one_unmodified_symbol() {
+        for input in ["m", "Cel", "10*", "a2b", "%", "kg"] {
+            assert!(is_plain_symbol(input));
+            assert_eq!(parse(input), symbol(input));
+        }
+        for input in [
+            "", "1", "0", "m2", "m+2", "s-1", "10*3", "m.s", "m/s", "[in_i]", "m{a}", "(m)", " m",
+            "µg",
+        ] {
+            assert!(!is_plain_symbol(input), "{input}");
+        }
+    }
+
+    #[test]
+    fn products_keep_explicit_grouping() {
+        assert_eq!(
+            parse("m.s.g"),
+            UnitExpr::Product(vec![symbol("m"), symbol("s"), symbol("g")])
+        );
+        assert_eq!(
+            parse("(m.s).g"),
+            UnitExpr::Product(vec![parse("m.s"), symbol("g")])
+        );
+        assert_eq!(
+            parse("m/s.kg/g"),
+            UnitExpr::Quotient(Box::new(parse("m/s.kg")), Box::new(symbol("g")))
+        );
     }
 
     #[test]

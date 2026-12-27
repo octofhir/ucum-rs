@@ -129,3 +129,6 @@ jobs:
           test -f pkg/package.json
           test -f pkg/octofhir_ucum_bg.wasm
           test -f pkg/octofhir_ucum.js
+
+      - name: Exercise web bindings
+        run: node playground/test-wasm.mjs

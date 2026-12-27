@@ -47,6 +47,29 @@ fn main() -> Result<(), UcumError> {
 UCUM codes are case-sensitive by default. Write `um` for micrometres and
 `m2` for square metres. Use `.` for multiplication, as in `N.m`.
 
+## Convert repeated readings
+
+For a stream or a batch with the same source and target units, create a
+`UnitConverter` once. It checks compatibility up front and reuses the
+conversion for each reading. The loop also works with `no_std` and `alloc`.
+
+```rust
+use octofhir_ucum::{UcumError, UnitConverter};
+
+fn main() -> Result<(), UcumError> {
+    let concentration = UnitConverter::new("mg/dL", "g/L")?;
+    let mut readings = [25.0, 50.0, 125.0];
+    for value in &mut readings {
+        *value = concentration.convert(*value)?;
+    }
+    assert_eq!(readings, [0.25, 0.5, 1.25]);
+    Ok(())
+}
+```
+
+A reading can still fail, for example if it is non-finite. In this
+in-place loop, earlier readings remain converted if a later one fails.
+
 ## Inspect a unit before converting
 
 ```rust
@@ -118,16 +141,27 @@ repository root with [wasm-pack](https://rustwasm.github.io/wasm-pack/).
 wasm-pack build wasm --target web --out-dir ../pkg --out-name octofhir_ucum
 ```
 
-Serve the generated files over HTTP. In an ES module, initialize the Wasm
-module before calling the exported functions.
+Run `node playground/test-wasm.mjs` from the repository root to check the
+generated bindings without installing the playground dependencies. To run
+the same checks in a browser, serve the repository root over HTTP and visit
+`/playground/test-wasm.html`.
+
+Initialize the WebAssembly module before calling its exports from an ES
+module.
 
 ```js
-import init, { convert, comparable } from "./pkg/octofhir_ucum.js";
+import init, { analyze, convert, comparable } from "./pkg/octofhir_ucum.js";
 
 await init();
 console.log(convert(90, "km/h", "m/s")); // 25
 console.log(comparable("W", "J/s"));     // true
+console.log(analyze("10*1000").factor_exact); // "1e1000"
 ```
+
+When a nonzero factor overflows or underflows JavaScript's `Number` range,
+`factor` is `undefined`. Use `factor_exact` for the decimal string. Invalid
+expressions throw a structured error with a stable `code` and, when available,
+a byte offset in `position`.
 
 The [playground guide](https://github.com/octofhir/ucum-rs/blob/main/playground/README.md)
 covers local development. The bindings are built from source.

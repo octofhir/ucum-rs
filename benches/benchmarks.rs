@@ -82,6 +82,11 @@ fn bench_evaluation(c: &mut Criterion) {
 fn bench_api_operations(c: &mut Criterion) {
     let mut group = c.benchmark_group("api");
     group.bench_function("validate", |b| b.iter(|| validate(black_box("kg.m/s2"))));
+    for code in ["mg", "mg/dL", "kg/m2", "mm[Hg]"] {
+        group.bench_with_input(BenchmarkId::new("validate_unit", code), code, |b, code| {
+            b.iter(|| validate(black_box(code)).unwrap())
+        });
+    }
     group.bench_function("validate_invalid", |b| {
         b.iter(|| validate(black_box("kg.mx/s2")))
     });
@@ -107,6 +112,35 @@ fn bench_conversion(c: &mut Criterion) {
         let converter = UnitConverter::new(from, to).unwrap();
         group.bench_function(BenchmarkId::new("prepared", name), |b| {
             b.iter(|| converter.convert(black_box(7.0)))
+        });
+    }
+    group.finish();
+}
+
+/// Exercise the number conversions on both whole and fractional readings.
+fn bench_readings(c: &mut Criterion) {
+    let readings = [
+        0.0, 0.1, 97.5, 500.0, 300.0, -4.2, 85.75, 19.125, 35.1, 100.05, 3.55, 120.0, 30.0, 1.005,
+        7.25, 2.1,
+    ];
+    let mut group = c.benchmark_group("prepared_readings");
+    group.throughput(criterion::Throughput::Elements(readings.len() as u64));
+    for (from, to) in [
+        ("mg/dL", "g/L"),
+        ("mg", "ug"),
+        ("[IU]/mL", "[IU]/L"),
+        ("km/h", "m/s"),
+        ("Cel", "[degF]"),
+        ("[lb_av]", "kg"),
+        ("g", "g"),
+    ] {
+        let converter = UnitConverter::new(from, to).unwrap();
+        group.bench_function(format!("{from} to {to}"), |b| {
+            b.iter(|| {
+                for &value in black_box(&readings) {
+                    black_box(converter.convert(value).unwrap());
+                }
+            })
         });
     }
     group.finish();
@@ -200,6 +234,7 @@ criterion_group!(
     bench_evaluation,
     bench_api_operations,
     bench_conversion,
+    bench_readings,
     bench_decimal_parsing,
     bench_parser_features,
     bench_edge_cases,

@@ -128,21 +128,26 @@ pub fn validate(expression: &str) -> Result<(), UcumError> {
 /// assert!(validate_with_case("PAL", Case::Sensitive).is_err());
 /// ```
 pub fn validate_with_case(expression: &str, case: Case) -> Result<(), UcumError> {
-    let parsed = parse_expression(expression).map_err(|e| {
-        // No unit to suggest for an expression nested too deep, which can be long: the
-        // suggestions compare the whole input with every unit
-        let too_deep = matches!(e.kind, ErrorKind::NestingTooDeep { .. });
-        let suggestions = if too_deep {
-            Vec::new()
-        } else {
-            SUGGESTION_ENGINE.suggest_corrections(expression)
-        };
-        e.with_suggestions(suggestions).with_context(format!(
-            "While parsing UCUM expression: {}",
-            error::quoted(expression)
-        ))
-    })?;
-    evaluate_in(&parsed, expression, case)
+    let result = if let Some(value) = eval_borrowed(expression, case) {
+        value
+    } else {
+        let parsed = parse_expression(expression).map_err(|e| {
+            // No unit to suggest for an expression nested too deep, which can be long: the
+            // suggestions compare the whole input with every unit
+            let too_deep = matches!(e.kind, ErrorKind::NestingTooDeep { .. });
+            let suggestions = if too_deep {
+                Vec::new()
+            } else {
+                SUGGESTION_ENGINE.suggest_corrections(expression)
+            };
+            e.with_suggestions(suggestions).with_context(format!(
+                "While parsing UCUM expression: {}",
+                error::quoted(expression)
+            ))
+        })?;
+        evaluate_in(&parsed, expression, case)
+    };
+    result
         .map(|_| ())
         .map_err(|e| e.with_context(format!("In expression: {}", error::quoted(expression))))
 }
@@ -158,23 +163,39 @@ pub(crate) fn evaluate_in(
     expression: &str,
     case: Case,
 ) -> Result<EvalResult, UcumError> {
-    evaluate_with_case(expr, case).map_err(|mut e| {
-        if let ErrorKind::UnitNotFound {
-            unit,
-            expression: text,
-            position,
-            ..
-        } = &mut e.kind
-        {
-            *position = parser::symbol_offset(expression, unit);
-            *text = expression.to_string();
-            if case == Case::Sensitive {
-                e.suggestions
-                    .extend(SUGGESTION_ENGINE.suggest_corrections(unit));
-            }
+    evaluate_with_case(expr, case).map_err(|e| evaluation_error(e, expression, case))
+}
+
+fn evaluation_error(mut e: UcumError, expression: &str, case: Case) -> UcumError {
+    if let ErrorKind::UnitNotFound {
+        unit,
+        expression: text,
+        position,
+        ..
+    } = &mut e.kind
+    {
+        *position = parser::symbol_offset(expression, unit);
+        *text = expression.to_string();
+        if case == Case::Sensitive {
+            e.suggestions
+                .extend(SUGGESTION_ENGINE.suggest_corrections(unit));
         }
-        e
-    })
+    }
+    e
+}
+
+fn eval_borrowed(expression: &str, case: Case) -> Option<Result<EvalResult, UcumError>> {
+    evaluator::evaluate_borrowed(expression, case)
+        .map(|value| value.map_err(|e| evaluation_error(e, expression, case)))
+}
+
+/// Callers that only need the value can borrow a plain symbol directly.
+fn eval_value(expression: &str, case: Case) -> Result<EvalResult, UcumError> {
+    if let Some(value) = eval_borrowed(expression, case) {
+        value
+    } else {
+        evaluate_in(&parse_expression(expression)?, expression, case)
+    }
 }
 
 /// Parse and evaluate an expression with case sensitive symbols.
@@ -266,8 +287,8 @@ pub struct UnitAnalysis {
 /// assert!(!is_comparable("[IU]", "[arb'U]").unwrap());
 /// ```
 pub fn is_comparable(unit1: &str, unit2: &str) -> Result<bool, UcumError> {
-    let (_, a) = eval(unit1)?;
-    let (_, b) = eval(unit2)?;
+    let a = eval_value(unit1, Case::Sensitive)?;
+    let b = eval_value(unit2, Case::Sensitive)?;
     Ok(a.is_commensurable(&b))
 }
 
@@ -288,7 +309,7 @@ pub fn is_comparable(unit1: &str, unit2: &str) -> Result<bool, UcumError> {
 ///
 /// An expression that is not valid, or a property that no unit has.
 pub fn validate_in_property(expression: &str, property: &str) -> Result<bool, UcumError> {
-    let (_, result) = eval(expression)?;
+    let result = eval_value(expression, Case::Sensitive)?;
     let property = match property.to_lowercase().as_str() {
         "current" => "electric current".to_string(),
         "amount" => "amount of substance".to_string(),
@@ -344,7 +365,7 @@ pub fn validate_in_property(expression: &str, property: &str) -> Result<bool, Uc
 /// `SpecialUnitError`: no factor and offset turn its function into the canonical value.
 /// Temperatures have a canonical unit, `K`, and an offset.
 pub fn get_canonical_units(expression: &str) -> Result<CanonicalUnit, UcumError> {
-    let (_, result) = eval(expression)?;
+    let result = eval_value(expression, Case::Sensitive)?;
     let (factor, offset) = match result.special {
         None => (result.factor, Number::ZERO),
         Some(special) => {
@@ -425,8 +446,8 @@ fn canonical_unit_string(dim: &Dimension, arbitrary: &[(&'static str, i32)]) -> 
 /// assert!(!validate_canonical_units("km", "m").unwrap());
 /// ```
 pub fn validate_canonical_units(unit: &str, canonical: &str) -> Result<bool, UcumError> {
-    let (_, a) = eval(unit)?;
-    let (_, b) = eval(canonical)?;
+    let a = eval_value(unit, Case::Sensitive)?;
+    let b = eval_value(canonical, Case::Sensitive)?;
     Ok(
         a.special.is_none()
             && b.special.is_none()
@@ -550,8 +571,8 @@ fn arithmetic(
     exp: i32,
     operation: &str,
 ) -> Result<UnitResult, UcumError> {
-    let (_, a) = eval(unit1)?;
-    let (_, b) = eval(unit2)?;
+    let a = eval_value(unit1, Case::Sensitive)?;
+    let b = eval_value(unit2, Case::Sensitive)?;
     check_arithmetic_operand(unit1, &a, operation)?;
     check_arithmetic_operand(unit2, &b, operation)?;
     let operator = if exp == 1 { '*' } else { '/' };
@@ -1203,8 +1224,8 @@ impl UnitConverter {
 }
 
 fn prepare_conversion(from: &str, to: &str) -> Result<evaluator::Conversion, UcumError> {
-    let (_, from_eval) = eval(from)?;
-    let (_, to_eval) = eval(to)?;
+    let from_eval = eval_value(from, Case::Sensitive)?;
+    let to_eval = eval_value(to, Case::Sensitive)?;
     prepare_evaluated(from, &from_eval, to, &to_eval)
 }
 
@@ -1233,8 +1254,8 @@ pub fn convert_with_context(
     to: &str,
     context: &AdvancedConversionContext,
 ) -> Result<AdvancedConversionResult, UcumError> {
-    let from_eval = evaluate_in(&parse_expression(from)?, from, context.case)?;
-    let to_eval = evaluate_in(&parse_expression(to)?, to, context.case)?;
+    let from_eval = eval_value(from, context.case)?;
+    let to_eval = eval_value(to, context.case)?;
     let converted = convert_evaluated(value, from, &from_eval, to, &to_eval)?;
     let linear = evaluator::linear_conversion(&from_eval, &to_eval);
 
@@ -1453,6 +1474,61 @@ fn collect_terms(
             collect_terms(denominator, exp.checked_neg()?, number, symbols)
         }
         UnitExpr::Reciprocal(inner) => collect_terms(inner, exp.checked_neg()?, number, symbols),
+    }
+}
+
+#[cfg(test)]
+mod borrowed_tests {
+    use super::*;
+
+    #[test]
+    fn borrowed_units_match_the_tree_in_both_case_modes() {
+        for case in [Case::Sensitive, Case::Insensitive] {
+            for expression in [
+                "g",
+                "mg/dL",
+                "Pa",
+                "PAL",
+                "10*/s",
+                "Cel",
+                "Cel/s",
+                "m/Cel",
+                "dB",
+                "s/unknown",
+                "unknown/g",
+            ] {
+                let tree = parse_expression(expression).unwrap();
+                let expected = evaluate_in(&tree, expression, case);
+                let actual = eval_borrowed(expression, case).unwrap();
+                match (actual, expected) {
+                    (Ok(a), Ok(b)) => assert_eq!(a, b, "{expression} {case:?}"),
+                    (a, b) => {
+                        assert_eq!(format!("{a:?}"), format!("{b:?}"), "{expression} {case:?}")
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn complex_or_malformed_units_use_the_parser() {
+        for expression in [
+            "",
+            "1",
+            "/min",
+            "mm[Hg]",
+            "kg/m2",
+            "g/mL/d",
+            "m{a}",
+            "unknown/",
+            "unknown/m.",
+            "µg/L",
+        ] {
+            assert!(
+                eval_borrowed(expression, Case::Sensitive).is_none(),
+                "{expression}"
+            );
+        }
     }
 }
 

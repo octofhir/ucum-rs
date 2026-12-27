@@ -10,6 +10,19 @@ use core::cmp::Ordering;
 use core::fmt;
 use rust_decimal::{Decimal, RoundingStrategy};
 
+// Binary64 represents every integer up to 2^53 and every positive
+// power of ten through 10^22 (5^22 fits in the significand).
+const EXACT_INTEGER: i64 = 1 << 53;
+const EXACT_POWERS: [f64; 23] = {
+    let mut powers = [1.0; 23];
+    let mut i = 1;
+    while i < powers.len() {
+        powers[i] = powers[i - 1] * 10.0;
+        i += 1;
+    }
+    powers
+};
+
 /// A decimal number `mantissa × 10^exponent`, normalized so that the mantissa is zero or
 /// has an absolute value in [1, 10). Results of arithmetic are rounded to 28 significant
 /// digits.
@@ -152,6 +165,10 @@ impl Number {
         if !value.is_finite() {
             return None;
         }
+        // Larger integers can have a shorter, different decimal spelling.
+        if value.abs() <= EXACT_INTEGER as f64 && value as i64 as f64 == value {
+            return Some(Self::from_i64(value as i64));
+        }
         let mut buffer = Buffer::new();
         fmt::write(&mut buffer, format_args!("{value:e}")).ok()?;
         Self::parse(buffer.as_str())
@@ -161,6 +178,22 @@ impl Number {
     pub fn to_f64(self) -> f64 {
         if self.mantissa.is_zero() {
             return 0.0;
+        }
+        // Both operands are exact, so the single multiply or divide rounds
+        // just once. A negative exponent must use division, since the
+        // reciprocal of a power of ten would already be rounded.
+        let digits = self.mantissa.mantissa();
+        let power = i64::from(self.exponent) - i64::from(self.mantissa.scale());
+        if digits.unsigned_abs() <= EXACT_INTEGER as u128
+            && power.unsigned_abs() < EXACT_POWERS.len() as u64
+        {
+            let scale = EXACT_POWERS[power.unsigned_abs() as usize];
+            let value = digits as i64 as f64;
+            return if power < 0 {
+                value / scale
+            } else {
+                value * scale
+            };
         }
         let mut buffer = Buffer::new();
         fmt::write(
@@ -527,6 +560,41 @@ mod tests {
         assert!(Number::from_f64(f64::NAN).is_none());
         assert_eq!(n("0.0254").to_f64(), 0.0254);
         assert_eq!(n("1e400").to_f64(), f64::INFINITY);
+    }
+
+    #[test]
+    fn float_shortcuts_match_scientific_text_at_precision_boundaries() {
+        for integer in [
+            0,
+            1,
+            3,
+            101,
+            1005,
+            1000000,
+            EXACT_INTEGER - 1,
+            EXACT_INTEGER,
+            EXACT_INTEGER + 1,
+            EXACT_INTEGER + 2,
+            i64::MAX,
+        ] {
+            for sign in [-1, 1] {
+                let integer = integer * sign;
+                let input = integer as f64;
+                assert_eq!(
+                    Number::from_f64(input),
+                    Number::parse(&alloc::format!("{input:e}"))
+                );
+                for power in -23..=23 {
+                    let decimal = alloc::format!("{integer}e{power}");
+                    let expected = decimal.parse::<f64>().unwrap();
+                    assert_eq!(
+                        n(&decimal).to_f64().to_bits(),
+                        expected.to_bits(),
+                        "{decimal}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

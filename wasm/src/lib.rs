@@ -41,7 +41,7 @@ pub struct UnitInfo {
     pub property: String,
 }
 
-/// A magnitude as a JavaScript number, rounded, and `null` when it is out of the range of
+/// A magnitude as a JavaScript number, rounded, and `undefined` when it is out of the range of
 /// one (`10*1000`); the `*_exact` fields hold it with all its digits ("1e1000", "0.0254").
 fn js_number(n: Number) -> Option<f64> {
     let x = n.to_f64();
@@ -294,7 +294,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn magnitudes_out_of_the_range_of_a_javascript_number_are_null() {
+    fn magnitudes_outside_the_javascript_number_range_have_no_float() {
         let n = |text: &str| Number::parse(text).unwrap();
         assert_eq!(js_number(n("0.0254")), Some(0.0254));
         assert_eq!(js_number(Number::ZERO), Some(0.0));

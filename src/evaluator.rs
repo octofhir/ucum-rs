@@ -256,6 +256,23 @@ pub fn lookup_unit(
     find_atom(code, case).map(|unit| (None, unit))
 }
 
+/// Evaluate a single symbol or a ratio such as mg/dL without owning its
+/// syntax tree. Check both operands before lookup so syntax errors always
+/// take precedence over unknown units, just as with the full parser.
+pub(crate) fn evaluate_borrowed(input: &str, case: Case) -> Option<Result<EvalResult, UcumError>> {
+    use crate::parser::is_plain_symbol;
+    if let Some((a, b)) = input.split_once('/') {
+        if !is_plain_symbol(a) || !is_plain_symbol(b) {
+            return None;
+        }
+        Some(simple_unit(a, case).and_then(|left| divide(left, simple_unit(b, case)?)))
+    } else if is_plain_symbol(input) {
+        Some(simple_unit(input, case))
+    } else {
+        None
+    }
+}
+
 fn simple_unit(code: &str, case: Case) -> Result<EvalResult, UcumError> {
     let (prefix, unit) = lookup_unit(code, case).ok_or_else(|| UcumError::unit_not_found(code))?;
     let prefix_factor = prefix.map_or(Number::ONE, |p| p.factor);
